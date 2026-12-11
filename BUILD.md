@@ -14,16 +14,24 @@ This guide covers building and installing somafm on Linux (verified), macOS (unv
 
 ### 1. Set up build environment
 
-The build requires WebKit and other development libraries. Use a Fedora toolbox container to avoid modifying your host system:
+The build requires the GPUI development libraries (and WebKit, only for the Tauri build that `build:linux` still runs until the Tauri app is removed). Use a Fedora toolbox container to avoid modifying your host system:
 
 ```bash
 toolbox create -c fedora-toolbox-44 -i quay.io/fedora-toolbox/fedora-toolbox:44
 toolbox run -c fedora-toolbox-44 bash -lc '
 sudo dnf install \
-  webkit2gtk4.1-devel \
+  fontconfig-devel \
+  wayland-devel \
+  libxkbcommon-devel \
+  libxkbcommon-x11-devel \
+  libxcb-devel \
+  vulkan-loader-devel \
+  gtk3-devel \
   libappindicator-gtk3-devel \
-  alsa-lib-devel \
+  dbus-devel \
+  webkit2gtk4.1-devel \
   librsvg2-devel \
+  alsa-lib-devel \
   openssl-devel \
   gcc \
   gcc-c++ \
@@ -67,8 +75,10 @@ somafm
 The host system must have these runtime libraries (installed once):
 
 ```bash
-sudo dnf install webkit2gtk4.1 libappindicator-gtk3 alsa-lib
+sudo dnf install fontconfig wayland-libs libxkbcommon libxcb vulkan-loader gtk3 libappindicator-gtk3 dbus-libs alsa-lib webkit2gtk4.1
 ```
+
+`webkit2gtk4.1` is only needed by the Tauri build; drop it once the Tauri app is removed.
 
 **Tray on GNOME:** Stock GNOME requires the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). KDE shows the tray natively.
 

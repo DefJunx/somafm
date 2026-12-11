@@ -1,0 +1,33 @@
+# cargo-packager config for the GPUI binary. Run from src-tauri/gpui.
+# No `version` here: the release workflow copies it from src-tauri/Cargo.toml
+# into the first line before running cargo-packager (see release.yml).
+name = "somafm"
+productName = "somafm"
+identifier = "dev.defjunx.somafm"
+description = "Desktop radio player"
+category = "Music"
+binaries = [{ path = "somafm-gpui", main = true }]
+binariesDir = "../target/release"
+outDir = "../target/packager"
+icons = [
+  "../icons/32x32.png",
+  "../icons/128x128.png",
+  "../icons/128x128@2x.png",
+  "../icons/icon.icns",
+  "../icons/icon.ico",
+]
+
+# The packager does not detect shared libraries; list what somafm-gpui links at runtime.
+[deb]
+depends = [
+  "libasound2",
+  "libayatana-appindicator3-1",
+  "libdbus-1-3",
+  "libfontconfig1",
+  "libgtk-3-0",
+  "libvulkan1",
+  "libwayland-client0",
+  "libxcb1",
+  "libxkbcommon0",
+  "libxkbcommon-x11-0",
+]

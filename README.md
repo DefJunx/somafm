@@ -64,7 +64,7 @@ A successful attestation check proves the file was built by this repository's re
 
 ## Build from source
 
-Prerequisites: Rust stable ([rustup](https://rustup.rs/)), Node.js LTS and pnpm. On Linux you also need WebKitGTK and other development libraries; see [BUILD.md](BUILD.md).
+Prerequisites: Rust stable ([rustup](https://rustup.rs/)), Node.js LTS and pnpm. On Linux you also need the GPUI development libraries (fontconfig, Wayland, xkbcommon, xcb, Vulkan loader, GTK 3, ayatana-appindicator, libdbus) and WebKitGTK for the Tauri build; see [BUILD.md](BUILD.md).
 
 ```bash
 pnpm install
