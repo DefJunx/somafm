@@ -6,13 +6,10 @@
 use std::sync::{Arc, Mutex};
 
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
-use tauri::{AppHandle, Listener, Manager};
 
-use crate::commands;
-use crate::feed::{Feed, Station};
-use crate::player::{Player, PlayerState, Status};
-use crate::settings::SettingsService;
-use crate::tray::{self, ToggleAction};
+use crate::Core;
+use crate::feed::Station;
+use crate::player::{PlayerState, Status, ToggleAction, toggle_action};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Playback {
@@ -77,7 +74,7 @@ pub fn action(
     state: &PlayerState,
     last_station: Option<&str>,
 ) -> Action {
-    let toggle = || match tray::toggle_action(state) {
+    let toggle = || match toggle_action(state) {
         ToggleAction::Stop => Action::Stop,
         ToggleAction::Play(id) => Action::Play(id),
         ToggleAction::Nothing => last_station.map_or(Action::Nothing, |id| Action::Play(id.into())),
@@ -93,31 +90,33 @@ pub fn action(
 }
 
 /// Live souvlaki handle plus the last overlay sent (skips redundant updates).
-struct Shell {
+pub(crate) struct Shell {
     controls: MediaControls,
     last: Option<Overlay>,
 }
 
-type SharedShell = Arc<Mutex<Shell>>;
-
-fn handle_event(app: &AppHandle, event: &MediaControlEvent) {
-    let player = app.state::<Player>();
-    let last = app.state::<SettingsService>().snapshot().last_station_id;
-    match action(event, &player.state(), last.as_deref()) {
-        Action::Stop => player.stop(),
-        Action::Play(id) => tray::play(app, &id),
+fn handle_event(core: &Core, event: &MediaControlEvent) {
+    let last = core.settings.snapshot().last_station_id;
+    match action(event, &core.player.state(), last.as_deref()) {
+        Action::Stop => core.stop(),
+        Action::Play(id) => {
+            let _ = core.play(&id);
+        }
         Action::Nothing => {}
     }
 }
 
 /// Pushes the current state to the OS when it differs from what was last sent.
-fn sync(app: &AppHandle, shell: &SharedShell) {
+pub(crate) fn sync(core: &Core) {
+    let Some(shell) = core.media.get() else {
+        return;
+    };
     let Ok(mut sh) = shell.lock() else { return };
-    let state = app.state::<Player>().state();
+    let state = core.player.state();
     let station = state
         .station_id
         .as_deref()
-        .and_then(|id| app.state::<Arc<Feed>>().station(id));
+        .and_then(|id| core.feed.station(id));
     let next = overlay(&state, station.as_ref());
     if sh.last.as_ref() == Some(&next) {
         return;
@@ -143,15 +142,8 @@ fn sync(app: &AppHandle, shell: &SharedShell) {
 }
 
 /// Registers OS media controls. Failure (e.g. no D-Bus session bus) is logged
-/// and the app carries on without them.
-pub fn init(app: &AppHandle) {
-    #[cfg(target_os = "windows")]
-    let hwnd = app
-        .get_webview_window("main")
-        .and_then(|w| w.hwnd().ok())
-        .map(|h| h.0 as *mut std::ffi::c_void);
-    #[cfg(not(target_os = "windows"))]
-    let hwnd = None;
+/// and the app carries on without them. `hwnd` is the Windows window handle (None elsewhere).
+pub(crate) fn init(core: &Arc<Core>, hwnd: Option<*mut std::ffi::c_void>) {
     #[cfg(target_os = "windows")]
     if hwnd.is_none() {
         eprintln!("media controls disabled: no main window handle");
@@ -166,31 +158,22 @@ pub fn init(app: &AppHandle) {
         Ok(c) => c,
         Err(e) => return eprintln!("media controls unavailable: {e:?}"),
     };
-    let h = app.clone();
+    let c = Arc::downgrade(core);
     // Handlers arrive on souvlaki's own thread (the main thread on macOS) and
-    // reach into the Player; run them off the caller, as the tray does.
+    // reach into the Player; run them off the caller.
     if let Err(e) = controls.attach(move |ev| {
-        let h = h.clone();
-        tray::run_deferred(move || handle_event(&h, &ev));
+        if let Some(c) = c.upgrade() {
+            let rt = c.rt.clone();
+            rt.spawn_blocking(move || handle_event(&c, &ev));
+        }
     }) {
         return eprintln!("media controls unavailable: {e:?}");
     }
-    let shell: SharedShell = Arc::new(Mutex::new(Shell {
+    let _ = core.media.set(Mutex::new(Shell {
         controls,
         last: None,
     }));
-    // `Player` holds its core lock while emitting `player-state`, so the
-    // listener only hops to a worker; it never touches the Player inline.
-    for event in [commands::PLAYER_STATE, commands::STATIONS_UPDATED] {
-        let (h, sh) = (app.clone(), shell.clone());
-        app.listen(event, move |_| {
-            let (h, sh) = (h.clone(), sh.clone());
-            tray::run_deferred(move || sync(&h, &sh));
-        });
-    }
-    app.manage(shell.clone());
-    let h = app.clone();
-    tray::run_deferred(move || sync(&h, &shell));
+    core.sync_media();
 }
 
 #[cfg(test)]

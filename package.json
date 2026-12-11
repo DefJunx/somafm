@@ -13,7 +13,7 @@
     "build:linux": "toolbox run -c fedora-toolbox-44 bash -lc 'pnpm tauri build --no-bundle'",
     "build:macos": "tauri build --bundles app",
     "build:windows": "tauri build --bundles nsis",
-    "check:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml",
+    "check:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check && cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "check:web": "svelte-check --tsconfig ./tsconfig.json && vitest run",
     "check": "pnpm check:rust && pnpm check:web",
     "check:toolbox": "toolbox run -c fedora-toolbox-44 bash -lc 'pnpm check'"

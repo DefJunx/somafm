@@ -1,0 +1,23 @@
+[package]
+name = "somafm-core"
+publish = false # versionless: the root Cargo.toml is the version source
+license = "MIT"
+description = "UI-agnostic SomaFM engine: player, feed, settings, liked tracks, history, media controls"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
+rustfft = "6"
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+dirs = "7"
+# Default `use_dbus` feature: needs libdbus-1 (dev headers) on Linux, but reports a
+# missing session bus as an Error; `use_zbus` would panic its service thread instead.
+souvlaki = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "macros", "time"] }

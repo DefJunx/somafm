@@ -77,17 +77,63 @@ pub struct NowPlaying {
     pub title: String,
 }
 
+/// What a Play/Stop control (tray item, media key) does for this state.
+#[derive(Debug, PartialEq)]
+pub enum ToggleAction {
+    Stop,
+    Play(String),
+    Nothing,
+}
+
+pub fn toggle_action(state: &PlayerState) -> ToggleAction {
+    match (&state.status, &state.station_id) {
+        (Status::Playing | Status::Connecting { .. }, _) => ToggleAction::Stop,
+        (_, Some(id)) => ToggleAction::Play(id.clone()),
+        (_, None) => ToggleAction::Nothing,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn state_serialises_as_spec() {
-        let mut s = PlayerState::default();
-        s.station_id = Some("groovesalad".into());
-        s.status = Status::Error {
+    fn toggle_action_table() {
+        let st = |status, id: Option<&str>| PlayerState {
+            station_id: id.map(String::from),
+            status,
+            ..PlayerState::default()
+        };
+        let err = || Status::Error {
             error_kind: ErrorKind::Offline,
-            message: "x".into(),
+            message: "You're offline".into(),
+        };
+        let play = |id: &str| ToggleAction::Play(id.into());
+        assert_eq!(
+            toggle_action(&st(Status::Playing, Some("g"))),
+            ToggleAction::Stop
+        );
+        assert_eq!(
+            toggle_action(&st(Status::Connecting { reconnecting: true }, Some("g"))),
+            ToggleAction::Stop
+        );
+        assert_eq!(toggle_action(&st(Status::Stopped, Some("g"))), play("g"));
+        assert_eq!(toggle_action(&st(err(), Some("g"))), play("g"));
+        assert_eq!(
+            toggle_action(&st(Status::Stopped, None)),
+            ToggleAction::Nothing
+        );
+    }
+
+    #[test]
+    fn state_serialises_as_spec() {
+        let s = PlayerState {
+            station_id: Some("groovesalad".into()),
+            status: Status::Error {
+                error_kind: ErrorKind::Offline,
+                message: "x".into(),
+            },
+            ..PlayerState::default()
         };
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["stationId"], "groovesalad");

@@ -8,6 +8,9 @@ edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[workspace]
+members = ["core"]
+
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
@@ -19,26 +22,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+somafm-core = { path = "core" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
-symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
-rustfft = "6"
-rodio = { version = "0.23", default-features = false, features = ["playback"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-store = "2"
 tauri-plugin-window-state = "2"
-# Default `use_dbus` feature: needs libdbus-1 (dev headers) on Linux, but reports a
-# missing session bus as an Error; `use_zbus` would panic its service thread instead.
-souvlaki = "0.8"
-
-[dev-dependencies]
-tempfile = "3"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "macros", "time"] }
-
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

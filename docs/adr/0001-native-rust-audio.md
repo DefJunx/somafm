@@ -10,3 +10,7 @@ Playback runs in the Tauri Rust backend (`reqwest` stream → `symphonia` decode
 ## Update 2026-10-16: MP3 only
 
 SomaFM's "aac" 128k streams turned out to use MPEG-2 ADTS (sync `0xFFF9`) at a 22.05 kHz core, i.e. very likely HE-AAC with implicit SBR, which symphonia cannot decode (its ADTS reader does not even recognise `0xFFF9`). v1 is therefore MP3 only, with no stream quality choice. Restoring AAC needs the FFmpeg / `xaac-rs` route.
+
+## Update 2026-12-11: engine moves to the `core` crate
+
+The engine now lives in the UI-agnostic `somafm-core` crate (`src-tauri/core`) instead of the Tauri backend, as the first step of ADR 0004. The decision above is unchanged.

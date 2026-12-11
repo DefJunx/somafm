@@ -605,6 +605,7 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[allow(clippy::single_element_loop)] // MP3 only (ADR 0001); the loop keeps the per-format shape
     fn mp3_fixture_yields_pcm() {
         for (name, bytes) in [("mp3", MP3)] {
             let counts = Counts::default();

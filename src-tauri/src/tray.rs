@@ -3,18 +3,16 @@
 
 use std::sync::Arc;
 
+use somafm_core::Core;
+use somafm_core::player::{PlayerState, Status, ToggleAction, toggle_action};
 use tauri::{
     AppHandle, Listener, Manager, Wry,
     image::Image,
     menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tokio::sync::watch;
 
 use crate::commands;
-use crate::feed::Feed;
-use crate::player::{Player, PlayerState, Status};
-use crate::settings::SettingsService;
 
 const TRAY_ID: &str = "main";
 const ID_TOGGLE: &str = "toggle";
@@ -28,13 +26,6 @@ const FAV_PREFIX: &str = "fav:";
 pub struct TrayView {
     pub now_playing: String,
     pub toggle_label: &'static str,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum ToggleAction {
-    Stop,
-    Play(String),
-    Nothing,
 }
 
 /// Maps player state (plus the loaded Station's title, if known) to tray text.
@@ -68,15 +59,6 @@ pub fn view(state: &PlayerState, station: Option<&str>) -> TrayView {
     }
 }
 
-/// What the Play/Stop item does for this state.
-pub fn toggle_action(state: &PlayerState) -> ToggleAction {
-    match (&state.status, &state.station_id) {
-        (Status::Playing | Status::Connecting { .. }, _) => ToggleAction::Stop,
-        (_, Some(id)) => ToggleAction::Play(id.clone()),
-        (_, None) => ToggleAction::Nothing,
-    }
-}
-
 pub fn show_hide_label(window_visible: bool) -> &'static str {
     if window_visible { "Hide" } else { "Show" }
 }
@@ -97,9 +79,7 @@ pub fn set_main_visible(app: &AppHandle, visible: bool) {
             let _ = w.hide();
         }
     }
-    if let Some(tx) = app.try_state::<watch::Sender<bool>>() {
-        tx.send_replace(visible);
-    }
+    app.state::<Arc<Core>>().set_window_visible(visible);
     refresh(app);
 }
 
@@ -108,10 +88,10 @@ pub fn toggle_main(app: &AppHandle) {
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let state = app.state::<Player>().state();
-    let feed = app.state::<Arc<Feed>>();
-    let favourites = app.state::<SettingsService>().view().favourites;
-    let snapshot = feed.snapshot();
+    let core = app.state::<Arc<Core>>();
+    let state = core.player_state();
+    let favourites = core.settings().favourites;
+    let snapshot = core.stations();
     let station_title = state
         .station_id
         .as_deref()
@@ -181,9 +161,9 @@ pub fn refresh(app: &AppHandle) {
 fn on_menu_event(app: &AppHandle, id: &str) {
     match id {
         ID_TOGGLE => {
-            let player = app.state::<Player>();
-            match toggle_action(&player.state()) {
-                ToggleAction::Stop => player.stop(),
+            let core = app.state::<Arc<Core>>();
+            match toggle_action(&core.player_state()) {
+                ToggleAction::Stop => core.stop(),
                 ToggleAction::Play(id) => play(app, &id),
                 ToggleAction::Nothing => {}
             }
@@ -200,11 +180,7 @@ fn on_menu_event(app: &AppHandle, id: &str) {
 
 /// Same path as the `play` command (persists `lastStationId`).
 pub(crate) fn play(app: &AppHandle, station_id: &str) {
-    let _ = commands::play_station(
-        &app.state::<Player>(),
-        &app.state::<SettingsService>(),
-        station_id,
-    );
+    let _ = app.state::<Arc<Core>>().play(station_id);
 }
 
 /// App menu whose only job is the Cmd/Ctrl+Q accelerator. On macOS it is the
@@ -252,7 +228,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     for event in [
         commands::PLAYER_STATE,
-        crate::settings::SETTINGS_CHANGED,
+        somafm_core::settings::SETTINGS_CHANGED,
         commands::STATIONS_UPDATED,
     ] {
         let h = app.clone();
@@ -264,7 +240,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::{ErrorKind, NowPlaying};
+    use somafm_core::player::{ErrorKind, NowPlaying};
 
     fn state(
         status: Status,
@@ -358,32 +334,6 @@ mod tests {
                 "{st:?}"
             );
         }
-    }
-
-    #[test]
-    fn toggle_action_table() {
-        let play = |id: &str| ToggleAction::Play(id.into());
-        assert_eq!(
-            toggle_action(&state(Status::Playing, Some("g"), None)),
-            ToggleAction::Stop
-        );
-        assert_eq!(
-            toggle_action(&state(
-                Status::Connecting { reconnecting: true },
-                Some("g"),
-                None
-            )),
-            ToggleAction::Stop
-        );
-        assert_eq!(
-            toggle_action(&state(Status::Stopped, Some("g"), None)),
-            play("g")
-        );
-        assert_eq!(toggle_action(&state(err(), Some("g"), None)), play("g"));
-        assert_eq!(
-            toggle_action(&state(Status::Stopped, None, None)),
-            ToggleAction::Nothing
-        );
     }
 
     #[test]

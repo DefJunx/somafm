@@ -1,172 +1,121 @@
-//! Tauri commands (frontend -> Rust).
+//! Tauri adapter over `somafm_core::Core`: commands (frontend -> Rust) are one-line
+//! wrappers, `emit` forwards core events (Rust -> frontend).
 
 use std::sync::Arc;
 
+use somafm_core::feed::StationsSnapshot;
+use somafm_core::history::HistoryEntry;
+use somafm_core::liked::{LIKED_CHANGED, LikedTrack};
+use somafm_core::player::PlayerState;
+use somafm_core::player::visualizer::SPECTRUM_EVENT;
+use somafm_core::settings::{SETTINGS_CHANGED, SettingsView};
+use somafm_core::{Core, Event};
 use tauri::{AppHandle, Emitter, State};
-
-use crate::feed::{Feed, StationsSnapshot};
-use crate::history::{HistoryClient, HistoryEntry};
-use crate::liked::{LikedService, LikedTrack};
-use crate::player::{Player, PlayerState};
-use crate::settings::{SettingsService, SettingsView};
 
 pub const STATIONS_UPDATED: &str = "stations-updated";
 pub const PLAYER_STATE: &str = "player-state";
-pub use crate::player::visualizer::SPECTRUM_EVENT;
 
-#[tauri::command]
-pub fn get_stations(feed: State<'_, Arc<Feed>>) -> StationsSnapshot {
-    feed.snapshot()
-}
+type Cx<'a> = State<'a, Arc<Core>>;
 
-/// Forces a fetch now. A failed fetch is not an error: the current snapshot
-/// (possibly `loaded: false`) is returned.
-#[tauri::command]
-pub async fn refresh_stations(
-    app: AppHandle,
-    feed: State<'_, Arc<Feed>>,
-) -> Result<StationsSnapshot, String> {
-    if let Ok(true) = feed.refresh().await {
-        let _ = app.emit(STATIONS_UPDATED, feed.snapshot());
-    }
-    Ok(feed.snapshot())
+pub fn emit(app: &AppHandle, event: Event) {
+    let _ = match event {
+        Event::PlayerState(s) => app.emit(PLAYER_STATE, s),
+        Event::Spectrum(b) => app.emit(SPECTRUM_EVENT, b),
+        Event::SettingsChanged(v) => app.emit(SETTINGS_CHANGED, v),
+        Event::LikedChanged(t) => app.emit(LIKED_CHANGED, t),
+        Event::StationsUpdated(s) => app.emit(STATIONS_UPDATED, s),
+    };
 }
 
 #[tauri::command]
-pub fn get_player_state(player: State<'_, Player>) -> PlayerState {
-    player.state()
-}
-
-/// Err only for an unknown station id; playback failures surface as `Status::Error`.
-#[tauri::command]
-pub fn play(
-    player: State<'_, Player>,
-    settings: State<'_, SettingsService>,
-    station_id: String,
-) -> Result<(), String> {
-    play_station(&player, &settings, &station_id)
-}
-
-/// The one play path (webview and tray): load the Station, then persist `lastStationId`.
-pub fn play_station(
-    player: &Player,
-    settings: &SettingsService,
-    station_id: &str,
-) -> Result<(), String> {
-    player.play(station_id)?;
-    settings.set_last_station(station_id);
-    Ok(())
+pub fn get_stations(core: Cx) -> StationsSnapshot {
+    core.stations()
 }
 
 #[tauri::command]
-pub fn stop(player: State<'_, Player>) {
-    player.stop();
+pub async fn refresh_stations(core: Cx<'_>) -> Result<StationsSnapshot, String> {
+    Ok(core.refresh_stations().await)
 }
 
 #[tauri::command]
-pub fn set_volume(player: State<'_, Player>, settings: State<'_, SettingsService>, volume: f32) {
-    player.set_volume(volume);
-    settings.set_volume(volume); // debounced write
+pub fn get_player_state(core: Cx) -> PlayerState {
+    core.player_state()
 }
 
 #[tauri::command]
-pub fn get_settings(settings: State<'_, SettingsService>) -> SettingsView {
-    settings.view()
-}
-
-/// Err only for an unknown station id; a Favourite that left the feed can still be removed.
-#[tauri::command]
-pub fn toggle_favourite(
-    settings: State<'_, SettingsService>,
-    feed: State<'_, Arc<Feed>>,
-    station_id: String,
-) -> Result<(), String> {
-    let is_favourite = settings.view().favourites.contains(&station_id);
-    if !is_favourite && feed.station(&station_id).is_none() {
-        return Err(format!("unknown station `{station_id}`"));
-    }
-    settings.toggle_favourite(&station_id);
-    Ok(())
+pub fn play(core: Cx, station_id: String) -> Result<(), String> {
+    core.play(&station_id)
 }
 
 #[tauri::command]
-pub fn set_favourites_only(settings: State<'_, SettingsService>, value: bool) {
-    settings.set_favourites_only(value);
+pub fn stop(core: Cx) {
+    core.stop();
 }
 
 #[tauri::command]
-pub fn set_fade_audio(
-    player: State<'_, Player>,
-    settings: State<'_, SettingsService>,
-    value: bool,
-) {
-    player.set_fade_audio(value);
-    settings.set_fade_audio(value);
+pub fn set_volume(core: Cx, volume: f32) {
+    core.set_volume(volume);
 }
 
 #[tauri::command]
-pub fn set_show_visualizer(
-    player: State<'_, Player>,
-    settings: State<'_, SettingsService>,
-    value: bool,
-) {
-    player.set_show_visualizer(value);
-    settings.set_show_visualizer(value);
+pub fn get_settings(core: Cx) -> SettingsView {
+    core.settings()
 }
 
-/// The Player screen is (not) showing the Visualizer; `spectrum` events flow only while it is.
 #[tauri::command]
-pub fn set_visualizer_active(player: State<'_, Player>, active: bool) {
-    player.set_visualizer_active(active);
+pub fn toggle_favourite(core: Cx, station_id: String) -> Result<(), String> {
+    core.toggle_favourite(&station_id)
 }
 
-/// Called once at startup with the OS reduced-motion preference; only a
-/// first-run settings file is affected.
 #[tauri::command]
-pub fn apply_reduced_motion_default(settings: State<'_, SettingsService>, reduced: bool) {
-    settings.apply_reduced_motion_default(reduced);
+pub fn set_favourites_only(core: Cx, value: bool) {
+    core.set_favourites_only(value);
 }
 
-/// Fetches the Station's recent tracks once. Any failure is an `Err` string the
-/// frontend shows as "History unavailable"; nothing is retried or cached.
+#[tauri::command]
+pub fn set_fade_audio(core: Cx, value: bool) {
+    core.set_fade_audio(value);
+}
+
+#[tauri::command]
+pub fn set_show_visualizer(core: Cx, value: bool) {
+    core.set_show_visualizer(value);
+}
+
+#[tauri::command]
+pub fn set_visualizer_active(core: Cx, active: bool) {
+    core.set_visualizer_active(active);
+}
+
+#[tauri::command]
+pub fn apply_reduced_motion_default(core: Cx, reduced: bool) {
+    core.apply_reduced_motion_default(reduced);
+}
+
 #[tauri::command]
 pub async fn get_station_history(
-    history: State<'_, HistoryClient>,
+    core: Cx<'_>,
     station_id: String,
 ) -> Result<Vec<HistoryEntry>, String> {
-    history.fetch(&station_id).await
+    core.station_history(&station_id).await
 }
 
 #[tauri::command]
-pub fn list_liked(liked: State<'_, LikedService>) -> Vec<LikedTrack> {
-    liked.list()
-}
-
-/// Returns whether the track is liked afterwards; Err for an unknown station id
-/// (unliking is always allowed).
-#[tauri::command]
-pub fn toggle_like(
-    liked: State<'_, LikedService>,
-    feed: State<'_, Arc<Feed>>,
-    station_id: String,
-    raw: String,
-) -> Result<bool, String> {
-    liked.toggle(&station_id, &raw, now_ms(), |id| feed.station(id).is_some())
+pub fn list_liked(core: Cx) -> Vec<LikedTrack> {
+    core.list_liked()
 }
 
 #[tauri::command]
-pub fn remove_liked(liked: State<'_, LikedService>, station_id: String, raw: String) {
-    liked.remove(&station_id, &raw);
+pub fn toggle_like(core: Cx, station_id: String, raw: String) -> Result<bool, String> {
+    core.toggle_like(&station_id, &raw)
 }
 
-/// Undo of `remove_liked`: puts the track back with its original `likedAt`.
 #[tauri::command]
-pub fn restore_liked(liked: State<'_, LikedService>, track: LikedTrack) {
-    liked.restore(track);
+pub fn remove_liked(core: Cx, station_id: String, raw: String) {
+    core.remove_liked(&station_id, &raw);
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+#[tauri::command]
+pub fn restore_liked(core: Cx, track: LikedTrack) {
+    core.restore_liked(track);
 }

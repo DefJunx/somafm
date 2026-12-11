@@ -82,7 +82,8 @@ pnpm check          # Rust fmt/clippy/tests, svelte-check and frontend tests
 
 ```
 src/              Svelte frontend (views/, lib/ state and API wrappers)
-src-tauri/src/    Rust backend: player/, feed, tray, settings, media_controls, commands
+src-tauri/core/    UI-agnostic core crate: player/, feed, settings, liked, history, media_controls, store
+src-tauri/src/    Tauri adapter: commands, tray
 scripts/          install-linux.sh
 docs/adr/         Architecture decision records
 GLOSSARY.md       Domain terms (Station, Grid, Mirror, ...)

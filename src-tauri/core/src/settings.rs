@@ -1,5 +1,5 @@
 //! Settings: v2 schema, ordered migrations and lenient loading (spec §8).
-//! This module is the only writer of `settings.json` (via `tauri-plugin-store`);
+//! This module is the only writer of `settings.json` (via `store::JsonFile`);
 //! window geometry lives in its own file, outside this schema.
 
 use std::path::{Path, PathBuf};
@@ -182,31 +182,9 @@ pub fn load_file(path: &Path, migrations: &[Migration]) -> Loaded {
     }
 }
 
-/// Where settings are written. The app uses `tauri-plugin-store`; tests record.
+/// Where settings are written. The app uses `store::JsonFile`; tests record.
 pub trait Persist: Send + Sync + 'static {
     fn save(&self, settings: &Settings);
-}
-
-/// `tauri-plugin-store` backend. Only known keys are written, so unknown keys
-/// (e.g. from a newer version) stay in the file.
-pub struct StorePersist<R: tauri::Runtime>(pub Arc<tauri_plugin_store::Store<R>>);
-
-impl<R: tauri::Runtime> Persist for StorePersist<R> {
-    fn save(&self, s: &Settings) {
-        self.0.set("schemaVersion", s.schema_version);
-        self.0.set("favourites", s.favourites.clone());
-        self.0.set("volume", s.volume as f64);
-        self.0.set(
-            "lastStationId",
-            s.last_station_id.clone().map_or(Value::Null, Value::String),
-        );
-        self.0.set("favouritesOnly", s.favourites_only);
-        self.0.set("fadeAudio", s.fade_audio);
-        self.0.set("showVisualizer", s.show_visualizer);
-        if let Err(e) = self.0.save() {
-            eprintln!("settings: save failed: {e}");
-        }
-    }
 }
 
 struct Inner {

@@ -1,7 +1,7 @@
 //! Liked tracks: the raw title is the source of truth, plus Station id and the
 //! time liked. Own file (`liked-tracks.json`) with its own `schemaVersion`, so it
 //! recovers from corruption independently of `settings.json`. This module is
-//! the only writer of that file (via `tauri-plugin-store`).
+//! the only writer of that file (via `store::JsonFile`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -131,26 +131,9 @@ pub fn load_file(path: &Path, migrations: &[Migration]) -> Loaded {
     }
 }
 
-/// Where liked tracks are written. The app uses `tauri-plugin-store`; tests record.
+/// Where liked tracks are written. The app uses `store::JsonFile`; tests record.
 pub trait Persist: Send + Sync + 'static {
     fn save(&self, file: &LikedFile);
-}
-
-/// `tauri-plugin-store` backend. Only known keys are written, so unknown keys
-/// (e.g. from a newer version) stay in the file.
-pub struct StorePersist<R: tauri::Runtime>(pub Arc<tauri_plugin_store::Store<R>>);
-
-impl<R: tauri::Runtime> Persist for StorePersist<R> {
-    fn save(&self, f: &LikedFile) {
-        self.0.set("schemaVersion", f.schema_version);
-        self.0.set(
-            "tracks",
-            serde_json::to_value(&f.tracks).unwrap_or(Value::Array(Vec::new())),
-        );
-        if let Err(e) = self.0.save() {
-            eprintln!("liked: save failed: {e}");
-        }
-    }
 }
 
 /// Shared handle to the in-memory liked tracks; every change is persisted.
