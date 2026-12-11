@@ -1,23 +1,30 @@
 //! GPUI shell over `somafm_core`: window, tray, close-to-tray, single instance and media
-//! controls. The window is a placeholder until the player screen lands.
+//! controls. The window shows the Player screen.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod assets;
+mod player;
 mod single_instance;
+mod theme;
 mod tray;
 
+use std::borrow::Cow;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use gpui::{
-    App, AsyncApp, Context, QuitMode, Render, TitlebarOptions, Window, WindowBounds,
-    WindowHandle, WindowId, WindowOptions, div, prelude::*, px, rgb, size,
+    App, AppContext, AsyncApp, QuitMode, TitlebarOptions, WindowBounds, WindowHandle, WindowId,
+    WindowOptions, px, size,
 };
 use gpui_platform::application;
+use player::PlayerScreen;
 use somafm_core::player::decode::{PcmSink, RodioSink};
+use somafm_core::player::spectrum::BANDS;
 use somafm_core::player::{SinkFactory, ToggleAction, toggle_action};
 use somafm_core::store::Dirs;
 use somafm_core::{Core, Event};
+use tokio::runtime::Handle;
 use tray::Tray;
 use tray_icon::menu::MenuEvent;
 
@@ -26,33 +33,21 @@ const IDENTIFIER: &str = "dev.defjunx.somafm";
 
 /// Work other threads hand to the foreground task.
 enum Msg {
-    /// The player state changed, so the play entry may need a new label.
-    PlayerChanged,
+    /// A core event the window or tray may show differently: re-read the core.
+    CoreChanged,
+    /// The Visualizer's bands, about 30 times a second while a Station plays.
+    Spectrum([f32; BANDS]),
     /// A window closed, by the user or by us. Only the shell's own window matters.
     WindowClosed(WindowId),
     /// A second launch asked for the window.
     ShowRequested,
 }
 
-struct Placeholder;
-
-impl Render for Placeholder {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgb(0x1a1a1a))
-            .text_color(rgb(0xffffff))
-            .child("somafm")
-    }
-}
-
 struct Shell {
     core: Arc<Core>,
+    rt: Handle,
     tray: Tray,
-    window: Option<WindowHandle<Placeholder>>,
+    window: Option<WindowHandle<PlayerScreen>>,
 }
 
 impl Shell {
@@ -67,7 +62,11 @@ impl Shell {
     }
 }
 
-async fn open(cx: &mut AsyncApp) -> Option<WindowHandle<Placeholder>> {
+async fn open(
+    cx: &mut AsyncApp,
+    core: &Arc<Core>,
+    rt: &Handle,
+) -> Option<WindowHandle<PlayerScreen>> {
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::centered(None, size(px(800.), px(600.)), cx)),
         window_min_size: Some(size(px(480.), px(520.))),
@@ -77,7 +76,13 @@ async fn open(cx: &mut AsyncApp) -> Option<WindowHandle<Placeholder>> {
         }),
         ..Default::default()
     });
-    match cx.open_window(options, |_, cx| cx.new(|_| Placeholder)).await {
+    let (core, rt) = (core.clone(), rt.clone());
+    match cx
+        .open_window(options, |_, cx| {
+            cx.new(|cx| PlayerScreen::new(core, rt, cx))
+        })
+        .await
+    {
         Ok(window) => Some(window),
         Err(e) => {
             eprintln!("could not open the window: {e}");
@@ -88,7 +93,7 @@ async fn open(cx: &mut AsyncApp) -> Option<WindowHandle<Placeholder>> {
 
 /// Windows needs the HWND for the media controls (SMTC).
 #[cfg(windows)]
-fn hwnd(window: &WindowHandle<Placeholder>, cx: &mut AsyncApp) -> Option<*mut std::ffi::c_void> {
+fn hwnd(window: &WindowHandle<PlayerScreen>, cx: &mut AsyncApp) -> Option<*mut std::ffi::c_void> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     window
         .update(cx, |_, win, _| {
@@ -104,7 +109,7 @@ fn hwnd(window: &WindowHandle<Placeholder>, cx: &mut AsyncApp) -> Option<*mut st
 /// Opens the window. Closing destroys it (gpui 0.3 cannot hide), so on Windows the media
 /// controls are re-registered with each new window's HWND.
 async fn show(cx: &mut AsyncApp, shell: &mut Shell) {
-    shell.window = open(cx).await;
+    shell.window = open(cx, &shell.core, &shell.rt).await;
     #[cfg(windows)]
     if let Some(window) = &shell.window {
         shell.core.start_media_controls(hwnd(window, cx));
@@ -147,7 +152,16 @@ async fn run_shell(cx: &mut AsyncApp, mut shell: Shell, rx: mpsc::Receiver<Msg>)
         }
         while let Ok(msg) = rx.try_recv() {
             match msg {
-                Msg::PlayerChanged => {}
+                Msg::CoreChanged => {
+                    if let Some(w) = &shell.window {
+                        let _ = w.update(cx, |screen, _, cx| screen.refresh(cx));
+                    }
+                }
+                Msg::Spectrum(bands) => {
+                    if let Some(w) = &shell.window {
+                        let _ = w.update(cx, |screen, _, cx| screen.set_bands(bands, cx));
+                    }
+                }
                 Msg::WindowClosed(id) => {
                     if shell.window.as_ref().is_some_and(|w| w.window_id() == id) {
                         shell.window = None;
@@ -176,28 +190,37 @@ fn main() {
     let dirs = Dirs::resolve(IDENTIFIER).expect("no OS config dirs");
     let rt = runtime.handle().clone();
 
-    application().run(move |cx: &mut App| {
-        // Closing the window only hides it: the process and the tray stay until Quit.
-        cx.set_quit_mode(QuitMode::Explicit);
-        let sink: SinkFactory = Arc::new(|low_latency| {
-            RodioSink::open(low_latency).map(|s| Box::new(s) as Box<dyn PcmSink>)
+    application()
+        .with_assets(assets::Assets)
+        .run(move |cx: &mut App| {
+            // Closing the window only hides it: the process and the tray stay until Quit.
+            cx.set_quit_mode(QuitMode::Explicit);
+            cx.text_system()
+                .add_fonts(vec![Cow::Borrowed(theme::FONT_BYTES)])
+                .expect("bundled font");
+            let sink: SinkFactory = Arc::new(|low_latency| {
+                RodioSink::open(low_latency).map(|s| Box::new(s) as Box<dyn PcmSink>)
+            });
+            let player_tx = tx.clone();
+            let core = Core::new(&dirs, rt.clone(), sink, true, move |ev| {
+                let msg = match ev {
+                    Event::Spectrum(bands) => Msg::Spectrum(bands),
+                    _ => Msg::CoreChanged,
+                };
+                let _ = player_tx.send(msg);
+            });
+            let closed_tx = tx.clone();
+            cx.on_window_closed(move |_, id| {
+                let _ = closed_tx.send(Msg::WindowClosed(id));
+            })
+            .detach();
+            let shell = Shell {
+                core,
+                rt,
+                tray: Tray::new(),
+                window: None,
+            };
+            cx.spawn(async move |cx| run_shell(cx, shell, rx).await)
+                .detach();
         });
-        let player_tx = tx.clone();
-        let core = Core::new(&dirs, rt, sink, true, move |ev| {
-            if let Event::PlayerState(_) = ev {
-                let _ = player_tx.send(Msg::PlayerChanged);
-            }
-        });
-        let closed_tx = tx.clone();
-        cx.on_window_closed(move |_, id| {
-            let _ = closed_tx.send(Msg::WindowClosed(id));
-        })
-        .detach();
-        let shell = Shell {
-            core,
-            tray: Tray::new(),
-            window: None,
-        };
-        cx.spawn(async move |cx| run_shell(cx, shell, rx).await).detach();
-    });
 }

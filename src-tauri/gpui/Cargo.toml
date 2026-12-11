@@ -13,6 +13,7 @@ gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
 tray-icon = "0.28"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+chrono = "0.4"
 
 # gtk must be the version libappindicator (pulled by tray-icon) uses: 0.19.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -24,3 +25,9 @@ interprocess = "2"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }
+somafm-core = { path = "../core", features = ["test-support"] }
+tempfile = "3"
+serde_json = "1"

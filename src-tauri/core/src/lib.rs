@@ -8,6 +8,8 @@ pub mod media_controls;
 pub mod player;
 pub mod settings;
 pub mod store;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 use std::sync::{Arc, Mutex};
 
@@ -35,6 +37,22 @@ pub enum Event {
 
 type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// Where the feed and history come from: SomaFM in production, a local stub in tests.
+pub struct Endpoints {
+    pub feed_url: String,
+    /// `<songs_base>/<station id>.json`
+    pub songs_base: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Self {
+            feed_url: feed::FEED_URL.into(),
+            songs_base: history::SONGS_BASE_URL.into(),
+        }
+    }
+}
+
 pub struct Core {
     feed: Arc<Feed>,
     player: Player,
@@ -58,6 +76,29 @@ impl Core {
         window_visible: bool,
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> Arc<Core> {
+        Self::with_endpoints(
+            dirs,
+            rt,
+            sink,
+            window_visible,
+            Endpoints::default(),
+            on_event,
+        )
+    }
+
+    /// `new` with the feed and history endpoints injected (tests point them at a local stub).
+    pub fn with_endpoints(
+        dirs: &Dirs,
+        rt: Handle,
+        sink: SinkFactory,
+        window_visible: bool,
+        endpoints: Endpoints,
+        on_event: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Arc<Core> {
+        let Endpoints {
+            feed_url,
+            songs_base,
+        } = endpoints;
         Arc::new_cyclic(|weak: &std::sync::Weak<Core>| {
             let on_event = Arc::new(on_event);
             let w = weak.clone();
@@ -69,7 +110,7 @@ impl Core {
                 }
             });
 
-            let feed = Arc::new(Feed::new(feed::FEED_URL, &dirs.cache));
+            let feed = Arc::new(Feed::new(feed_url, &dirs.cache));
             let e = emit.clone();
             let player = Player::new(feed.clone(), &dirs.cache, rt.clone(), sink, move |s| {
                 e(Event::PlayerState(s))
@@ -137,7 +178,7 @@ impl Core {
                 feed,
                 player,
                 settings,
-                history: HistoryClient::new(history::SONGS_BASE_URL),
+                history: HistoryClient::new(songs_base),
                 liked,
                 visible,
                 emit,

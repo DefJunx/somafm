@@ -185,7 +185,7 @@ impl<S: PcmSink> PcmSink for TapSink<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::decode::tests::{Counts, NullSink};
+    use crate::test_support::{Counts, NullSink};
 
     fn sine(hz: f32, rate: u32, channels: u16, frames: usize) -> Vec<f32> {
         (0..frames)

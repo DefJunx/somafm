@@ -209,8 +209,7 @@ fn init_app_menu(app: &AppHandle) -> tauri::Result<()> {
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     init_app_menu(app)?;
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .show_menu_on_left_click(false)
         .tooltip("somafm")
         .menu(&build_menu(app)?)

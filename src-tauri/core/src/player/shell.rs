@@ -360,104 +360,13 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::decode::tests::{Counts, MP3, NullSink, Rec, RecSink, peak};
+    use crate::player::decode::tests::{Rec, RecSink, peak};
     use crate::player::mirror::stream_thread;
     use crate::player::{Status, pls::resolve_mirrors};
-    use std::collections::HashMap;
+    use crate::test_support::{
+        Counts, MP3, NullSink, Routes, Stub, pls, routes, station_routes, station_routes_abs,
+    };
     use std::sync::mpsc;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    type Routes = HashMap<String, (u16, Vec<u8>)>;
-
-    /// In-process HTTP server: path -> (status, body). Closes after each response.
-    struct Stub {
-        base: String,
-    }
-
-    impl Stub {
-        /// `build` receives the server's base URL so routes can point back at it.
-        async fn start(build: impl FnOnce(&str) -> Routes) -> Stub {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let base = format!("http://{}", listener.local_addr().unwrap());
-            let routes = build(&base);
-            tokio::spawn(async move {
-                loop {
-                    let Ok((mut sock, _)) = listener.accept().await else {
-                        return;
-                    };
-                    let routes = routes.clone();
-                    tokio::spawn(async move {
-                        let mut req = Vec::new();
-                        let mut b = [0u8; 1024];
-                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-                            match sock.read(&mut b).await {
-                                Ok(0) | Err(_) => return,
-                                Ok(n) => req.extend_from_slice(&b[..n]),
-                            }
-                        }
-                        let line = String::from_utf8_lossy(&req);
-                        let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
-                        let (status, body) = routes.get(&path).cloned().unwrap_or((404, vec![]));
-                        let head = format!(
-                            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        );
-                        let _ = sock.write_all(head.as_bytes()).await;
-                        let _ = sock.write_all(&body).await;
-                        let _ = sock.shutdown().await;
-                    });
-                }
-            });
-            Stub { base }
-        }
-
-        fn url(&self, path: &str) -> String {
-            format!("{}{path}", self.base)
-        }
-    }
-
-    fn routes(items: &[(&str, u16, &[u8])]) -> Routes {
-        items
-            .iter()
-            .map(|(p, s, b)| (p.to_string(), (*s, b.to_vec())))
-            .collect()
-    }
-
-    fn pls(urls: &[String]) -> Vec<u8> {
-        urls.iter()
-            .enumerate()
-            .map(|(i, u)| format!("File{}={u}\n", i + 1))
-            .collect::<String>()
-            .into_bytes()
-    }
-
-    /// Routes for a feed with one station "s1" whose `.pls` files list the given
-    /// stream paths, plus the stream bodies themselves.
-    fn station_routes(base: &str, mp3_mirrors: &[&str], streams: &[(&str, u16, &[u8])]) -> Routes {
-        let urls: Vec<String> = mp3_mirrors.iter().map(|p| format!("{base}{p}")).collect();
-        station_routes_abs(base, &urls, streams)
-    }
-
-    /// Like `station_routes`, with Mirrors given as full URLs (e.g. other servers).
-    fn station_routes_abs(
-        base: &str,
-        mirror_urls: &[String],
-        streams: &[(&str, u16, &[u8])],
-    ) -> Routes {
-        let channels = serde_json::json!({"channels": [{
-        "id": "s1", "title": "S1", "genre": "ambient", "listeners": "3",
-        "playlists": [
-            {"url": format!("{base}/mp3.pls"), "format": "mp3", "quality": "highest"},
-        ]}]});
-        let mut r = routes(streams);
-        r.insert(
-            "/channels.json".into(),
-            (200, channels.to_string().into_bytes()),
-        );
-        r.insert("/mp3.pls".into(), (200, pls(mirror_urls)));
-        r
-    }
 
     #[tokio::test]
     async fn pls_fetch_caches_and_falls_back() {

@@ -163,7 +163,7 @@ mod tests {
 
     #[tokio::test]
     async fn bands_are_zeroed_when_the_gate_turns_off_and_stay_zero_on_re_enable() {
-        use crate::player::decode::tests::{Counts, NullSink};
+        use crate::test_support::{Counts, NullSink};
         use std::sync::atomic::AtomicBool;
         let viz = Visualizer::new(Handle::current());
         viz.set_active(true);

@@ -394,32 +394,7 @@ pub(crate) mod tests {
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
 
-    pub const MP3: &[u8] = include_bytes!("../../tests/fixtures/tone.mp3");
-
-    #[derive(Default, Clone)]
-    pub struct Counts {
-        pub samples: Arc<Mutex<usize>>,
-        pub channels: Arc<Mutex<u16>>,
-        pub rate: Arc<Mutex<u32>>,
-        pub volume: Arc<Mutex<Option<f32>>>,
-        pub peak: Arc<Mutex<f32>>,
-    }
-
-    pub struct NullSink(pub Counts);
-
-    impl PcmSink for NullSink {
-        fn push(&mut self, s: &[f32], channels: u16, rate: u32, _c: &AtomicBool) {
-            *self.0.samples.lock().unwrap() += s.len();
-            *self.0.channels.lock().unwrap() = channels;
-            *self.0.rate.lock().unwrap() = rate;
-            let p = s.iter().fold(0f32, |a, b| a.max(b.abs()));
-            let mut peak = self.0.peak.lock().unwrap();
-            *peak = peak.max(p);
-        }
-        fn set_volume(&mut self, v: f32) {
-            *self.0.volume.lock().unwrap() = Some(v);
-        }
-    }
+    use crate::test_support::{Counts, MP3, NullSink};
 
     /// Keeps every pushed sample, plus when the sink was dropped.
     #[derive(Default, Clone)]
