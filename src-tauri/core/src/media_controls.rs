@@ -3,7 +3,7 @@
 //! A thin shell: the only logic is the pure `overlay` (state to playback and
 //! metadata) and `action` (key event to what the app does) mappings below.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 
@@ -108,10 +108,10 @@ fn handle_event(core: &Core, event: &MediaControlEvent) {
 
 /// Pushes the current state to the OS when it differs from what was last sent.
 pub(crate) fn sync(core: &Core) {
-    let Some(shell) = core.media.get() else {
+    let Ok(mut guard) = core.media.lock() else {
         return;
     };
-    let Ok(mut sh) = shell.lock() else { return };
+    let Some(sh) = guard.as_mut() else { return };
     let state = core.player.state();
     let station = state
         .station_id
@@ -169,10 +169,12 @@ pub(crate) fn init(core: &Arc<Core>, hwnd: Option<*mut std::ffi::c_void>) {
     }) {
         return eprintln!("media controls unavailable: {e:?}");
     }
-    let _ = core.media.set(Mutex::new(Shell {
-        controls,
-        last: None,
-    }));
+    if let Ok(mut media) = core.media.lock() {
+        *media = Some(Shell {
+            controls,
+            last: None,
+        });
+    }
     core.sync_media();
 }
 

@@ -1,0 +1,26 @@
+[package]
+name = "somafm-gpui"
+publish = false # versionless: the root Cargo.toml is the version source
+license = "MIT"
+description = "GPUI shell over somafm-core: window, tray, close-to-tray, single instance, media controls"
+edition = "2024"
+
+[dependencies]
+somafm-core = { path = "../core" }
+# Exact pins: gpui is pre-1.0 and upgraded on purpose, one bump per commit.
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+tray-icon = "0.28"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# gtk must be the version libappindicator (pulled by tray-icon) uses: 0.19.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+zbus = "5"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+interprocess = "2"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"

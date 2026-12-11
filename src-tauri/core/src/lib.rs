@@ -9,7 +9,7 @@ pub mod player;
 pub mod settings;
 pub mod store;
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -44,7 +44,7 @@ pub struct Core {
     visible: watch::Sender<bool>,
     emit: Emit,
     rt: Handle,
-    media: OnceLock<Mutex<media_controls::Shell>>,
+    media: Mutex<Option<media_controls::Shell>>,
 }
 
 impl Core {
@@ -142,19 +142,20 @@ impl Core {
                 visible,
                 emit,
                 rt,
-                media: OnceLock::new(),
+                media: Mutex::new(None),
             }
         })
     }
 
     /// OS media keys and now-playing overlay. `hwnd` is the Windows window handle (None elsewhere).
+    /// Calling it again replaces the previous controls (Windows needs the new window's handle).
     pub fn start_media_controls(self: &Arc<Self>, hwnd: Option<*mut std::ffi::c_void>) {
         media_controls::init(self, hwnd);
     }
 
     /// Pushes the current state to the OS controls, off the caller's thread.
     fn sync_media(self: &Arc<Self>) {
-        if self.media.get().is_some() {
+        if self.media.lock().is_ok_and(|m| m.is_some()) {
             let core = self.clone();
             self.rt.spawn_blocking(move || media_controls::sync(&core));
         }
