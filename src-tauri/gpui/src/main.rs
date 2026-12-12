@@ -6,6 +6,8 @@
 mod assets;
 mod grid;
 mod http;
+mod liked;
+mod liked_groups;
 mod parts;
 mod player;
 mod root;
@@ -13,6 +15,7 @@ mod single_instance;
 #[cfg(test)]
 mod testing;
 mod theme;
+mod tracks;
 mod tray;
 
 use std::borrow::Cow;
@@ -183,6 +186,8 @@ fn main() {
     let (tx, rx) = mpsc::channel::<Msg>();
     let show_tx = tx.clone();
     // Must come before anything else touches the app data: a second launch exits here.
+    // The claim is a unit off Linux, where there is no connection to keep alive.
+    #[allow(clippy::let_unit_value)]
     let _claim = single_instance::claim(Box::new(move || {
         let _ = show_tx.send(Msg::ShowRequested);
     }));

@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
-    StatefulInteractiveElement, Styled, StyledImage, div, img, px, rgb, svg,
+    StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::*, px, rgb, svg,
 };
 use somafm_core::player::Status;
 
@@ -117,4 +117,72 @@ pub fn toggle_playback(core: &somafm_core::Core, state: &somafm_core::player::Pl
         }
         ToggleAction::Nothing => {}
     }
+}
+
+/// The Svelte `HeartButton`: filled and sodium when `liked`. Named "Like"/"Unlike" plus the
+/// track's display text, with a pressed state. `id` doubles as the debug selector.
+pub fn heart_button<T, U>(
+    id: T,
+    raw: &str,
+    liked: bool,
+    on_click: U,
+) -> impl IntoElement + use<T, U>
+where
+    T: Into<gpui::SharedString>,
+    U: Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+{
+    let label = format!(
+        "{} {}",
+        if liked { "Unlike" } else { "Like" },
+        crate::tracks::raw_text(raw)
+    );
+    control(id, label)
+        .aria_toggled(if liked {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(rgb(if liked { theme::SODIUM } else { theme::INK_DIM }))
+        .when(!liked, |s| {
+            s.hover(|s| {
+                s.text_color(rgb(theme::INK))
+                    .border_color(rgb(theme::HAIRLINE))
+            })
+        })
+        .on_click(on_click)
+        .child(
+            svg()
+                .path(if liked {
+                    "icons/heart-filled.svg"
+                } else {
+                    "icons/heart.svg"
+                })
+                .size(px(16.)),
+        )
+}
+
+/// The shared button chrome: a Button role with a name, a tab stop, a 4px transparent border
+/// (callers colour it), a pointer and the focus ring. `id` doubles as the debug selector.
+pub fn control(
+    id: impl Into<gpui::SharedString>,
+    label: impl Into<gpui::SharedString>,
+) -> gpui::Stateful<gpui::Div> {
+    let id: gpui::SharedString = id.into();
+    let selector = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .role(Role::Button)
+        .aria_label(label)
+        .tab_index(0)
+        .flex_none()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .cursor_pointer()
+        .focus_visible(|s| s.border_2().border_color(rgb(theme::INK)))
 }

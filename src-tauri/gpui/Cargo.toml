@@ -19,6 +19,8 @@ http_client = { package = "gpui_http_client", version = "=0.3.0" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 futures = "0.3"
 anyhow = "1"
+# External links (search on Liked tracks) go through the OS opener.
+open = "5"
 
 # gtk must be the version libappindicator (pulled by tray-icon) uses: 0.19.
 [target.'cfg(target_os = "linux")'.dependencies]

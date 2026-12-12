@@ -82,6 +82,8 @@ pub fn run() {
             }
             tray::init(app.handle())?;
             #[cfg(target_os = "windows")]
+            #[allow(clippy::unnecessary_cast)]
+            // the HWND pointer type differs between windows crate versions
             let hwnd = app
                 .get_webview_window("main")
                 .and_then(|w| w.hwnd().ok())

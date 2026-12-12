@@ -7,17 +7,19 @@ use std::sync::Arc;
 use gpui::{
     AppContext, ClickEvent, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, Role, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::*, px, rgb,
+    prelude::*, px, rgb, svg,
 };
 use somafm_core::Core;
 use somafm_core::feed::Station;
+use somafm_core::liked::LikedTrack;
 use somafm_core::player::PlayerState;
 use somafm_core::player::spectrum::BANDS;
 use tokio::runtime::Handle;
 
 use crate::grid::{GridEvent, GridScreen};
+use crate::liked::{self, LikedEvent, LikedScreen};
 use crate::parts::{self, station_image, status_badge};
-use crate::player::PlayerScreen;
+use crate::player::{PlayerEvent, PlayerScreen};
 use crate::theme;
 
 const BAR_H: f32 = 56.0;
@@ -25,6 +27,7 @@ const BAR_H: f32 = 56.0;
 enum Screen {
     Grid,
     Player(Entity<PlayerScreen>),
+    Liked(Entity<LikedScreen>),
 }
 
 pub struct Root {
@@ -32,10 +35,14 @@ pub struct Root {
     rt: Handle,
     state: PlayerState,
     station: Option<Station>,
+    /// Liked tracks, newest first, for the bar's heart.
+    liked: Vec<LikedTrack>,
     /// Stays alive under the Player screen, so its filters survive.
     grid: Entity<GridScreen>,
     screen: Screen,
     _open_player: Subscription,
+    /// Listens to the screen that is up (Player or Liked).
+    _screen: Option<Subscription>,
 }
 
 impl Root {
@@ -47,11 +54,13 @@ impl Root {
         let mut root = Self {
             state: core.player_state(),
             station: None,
+            liked: Vec::new(),
             core,
             rt,
             grid,
             screen: Screen::Grid,
             _open_player: open_player,
+            _screen: None,
         };
         root.refresh(cx);
         root
@@ -59,6 +68,7 @@ impl Root {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.state = self.core.player_state();
+        self.liked = self.core.list_liked();
         self.station = self.state.station_id.as_ref().and_then(|id| {
             self.core
                 .stations()
@@ -69,6 +79,9 @@ impl Root {
         self.grid.update(cx, |grid, cx| grid.refresh(cx));
         if let Screen::Player(player) = &self.screen {
             player.update(cx, |player, cx| player.refresh(cx));
+        }
+        if let Screen::Liked(liked) = &self.screen {
+            liked.update(cx, |liked, cx| liked.refresh(cx));
         }
         cx.notify();
     }
@@ -85,41 +98,109 @@ impl Root {
         }
         let (core, rt) = (self.core.clone(), self.rt.clone());
         let player = cx.new(|cx| PlayerScreen::new(core, rt, cx));
+        // A heart on the Player screen changes what the bar's heart shows.
+        self._screen = Some(
+            cx.subscribe(&player, |this, _, PlayerEvent::LikedChanged, cx| {
+                this.refresh(cx)
+            }),
+        );
         self.screen = Screen::Player(player);
         // The click that got us here changed the playing Station: show it in the bar now.
         self.refresh(cx);
         cx.notify();
     }
 
-    fn close_player(&mut self, cx: &mut Context<Self>) {
-        // Dropping the screen turns the Visualizer off in the core.
-        self.screen = Screen::Grid;
+    fn open_liked(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.screen, Screen::Liked(_)) {
+            return;
+        }
+        let core = self.core.clone();
+        let liked = cx.new(|cx| LikedScreen::new(core, liked::os_opener(), cx));
+        self._screen = Some(
+            cx.subscribe(&liked, |this, _, event: &LikedEvent, cx| match event {
+                LikedEvent::Changed | LikedEvent::Played => this.refresh(cx),
+                LikedEvent::Browse => this.close_screen(cx),
+            }),
+        );
+        // Replacing the screen drops a Player screen, which turns the Visualizer off in the core.
+        self.screen = Screen::Liked(liked);
+        self.refresh(cx);
         cx.notify();
     }
 
-    fn back_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Likes or unlikes the playing track through the core; the bar and the Player screen
+    /// share the one list, so their hearts agree.
+    fn toggle_like(&mut self, station_id: &str, raw: &str, cx: &mut Context<Self>) {
+        let _ = self.core.toggle_like(station_id, raw);
+        self.refresh(cx);
+    }
+
+    fn close_screen(&mut self, cx: &mut Context<Self>) {
+        // Dropping the screen turns the Visualizer off in the core.
+        self.screen = Screen::Grid;
+        self._screen = None;
+        cx.notify();
+    }
+
+    /// The row above every screen: Stations (the way back to the Grid) and Liked. Where the
+    /// listener is, the entry is a plain outlined label.
+    fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let entry = |id: &'static str| {
+            div()
+                .id(id)
+                .h(px(32.))
+                .px(px(16.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .rounded(px(4.))
+                .border_1()
+        };
+        // A nav entry that goes somewhere: the shared button chrome at the nav's size.
+        let nav_button = |id: &'static str, label: &'static str| {
+            parts::control(id, label)
+                .h(px(32.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+        };
+        let stations = match self.screen {
+            Screen::Grid => entry("here-stations")
+                .border_color(rgb(theme::INK))
+                .child("Stations")
+                .into_any_element(),
+            _ => nav_button("back", "Stations")
+                .border_color(rgb(theme::HAIRLINE))
+                .hover(|s| s.border_color(rgb(theme::INK_DIM)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_screen(cx)))
+                .child("Stations")
+                .into_any_element(),
+        };
+        let liked = match self.screen {
+            Screen::Liked(_) => entry("here-liked")
+                .border_color(rgb(theme::INK))
+                .child("Liked")
+                .into_any_element(),
+            _ => nav_button("open-liked", "Liked")
+                .gap(px(8.))
+                .border_color(rgb(theme::HAIRLINE))
+                .hover(|s| s.border_color(rgb(theme::INK_DIM)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_liked(cx)))
+                .child(svg().path("icons/heart.svg").size(px(16.)))
+                .child("Liked")
+                .into_any_element(),
+        };
         div()
-            .id("back")
-            .debug_selector(|| "back".into())
-            .role(Role::Button)
-            .aria_label("Stations")
-            .tab_index(0)
-            .m(px(16.))
-            .mb_0()
-            .h(px(32.))
-            .px(px(16.))
+            .id("nav")
+            .role(Role::Navigation)
+            .aria_label("Screens")
             .flex()
             .flex_none()
-            .items_center()
-            .self_start()
-            .rounded(px(4.))
-            .border_1()
-            .border_color(rgb(theme::HAIRLINE))
-            .cursor_pointer()
-            .hover(|s| s.border_color(rgb(theme::INK_DIM)))
-            .focus_visible(|s| s.border_2().border_color(rgb(theme::INK)))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_player(cx)))
-            .child("Stations")
+            .gap(px(8.))
+            .m(px(16.))
+            .mb_0()
+            .child(stations)
+            .child(liked)
     }
 
     /// The 56px bar under every screen while a Station is selected.
@@ -227,6 +308,20 @@ impl Root {
                     parts::toggle_playback(&this.core, &this.state)
                 }))
         };
+        let heart = self.state.now_playing.as_ref().map(|np| {
+            let (id, raw) = (id.clone(), np.raw.clone());
+            let liked = self
+                .liked
+                .iter()
+                .any(|t| t.station_id == id && t.raw == raw);
+            let label = raw.clone();
+            parts::heart_button(
+                "heart-bar",
+                &label,
+                liked,
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_like(&id, &raw, cx)),
+            )
+        });
         Some(
             div()
                 .id("now-playing")
@@ -242,6 +337,7 @@ impl Root {
                 .border_t_1()
                 .border_color(rgb(theme::HAIRLINE))
                 .child(info)
+                .children(heart)
                 .child(status_badge("bar-badge", &self.state.status, hue))
                 .child(primary),
         )
@@ -257,14 +353,15 @@ impl Render for Root {
                 .overflow_y_scroll()
                 .child(self.grid.clone())
                 .into_any_element(),
-            Screen::Player(player) => div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(self.back_button(cx))
-                .child(div().flex_1().min_h_0().child(player.clone()))
-                .into_any_element(),
+            Screen::Player(player) => player.clone().into_any_element(),
+            Screen::Liked(liked) => liked.clone().into_any_element(),
         };
+        let body = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.nav(cx))
+            .child(div().flex_1().min_h_0().child(body));
         div()
             .size_full()
             .flex()
@@ -281,7 +378,7 @@ impl Render for Root {
 #[cfg(test)]
 mod tests {
     use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
-    use somafm_core::player::Status;
+    use somafm_core::player::{NowPlaying, Status};
 
     use super::Root;
     use crate::testing::{Rig, aria_nodes, find, rig};
@@ -380,5 +477,77 @@ mod tests {
 
         click(&mut vis, "favourite");
         assert!(rig.core.settings().favourites.is_empty());
+    }
+
+    #[gpui::test]
+    fn the_bar_heart_likes_the_playing_track_and_the_player_heart_agrees(cx: &mut TestAppContext) {
+        let rig = rig(r#"{"lastStationId":"s1"}"#, true);
+        let (mut vis, window) = open(cx, &rig);
+        window.update(&mut vis, |r, _, cx| r.refresh(cx)).unwrap();
+        // The fixtures have no ICY stream: make the track by hand.
+        let set_track = |vis: &mut VisualTestContext| {
+            window
+                .update(vis, |r, _, cx| {
+                    r.state.now_playing = Some(NowPlaying {
+                        raw: "Band - Song".into(),
+                        artist: Some("Band".into()),
+                        title: "Song".into(),
+                    });
+                    cx.notify();
+                })
+                .unwrap();
+            vis.run_until_parked();
+        };
+        assert!(
+            vis.debug_bounds("heart-bar").is_none(),
+            "no track, no heart"
+        );
+        set_track(&mut vis);
+        let nodes = aria_nodes(&mut vis);
+        assert_eq!(
+            find(&nodes, "Button", "Like Band \u{2013} Song").unwrap()["toggled"],
+            "False"
+        );
+
+        click(&mut vis, "heart-bar");
+        let liked = rig.core.list_liked();
+        assert_eq!(liked.len(), 1);
+        assert_eq!(
+            (liked[0].station_id.as_str(), liked[0].raw.as_str()),
+            ("s1", "Band - Song")
+        );
+
+        // The Liked view lists it, and its row is the one heart of the track.
+        click(&mut vis, "open-liked");
+        assert!(vis.debug_bounds("liked-row-0").is_some());
+        assert!(
+            vis.debug_bounds("open-liked").is_none(),
+            "Liked is where we are"
+        );
+        click(&mut vis, "liked-remove-0");
+        assert!(rig.core.list_liked().is_empty());
+        click(&mut vis, "liked-undo");
+        assert_eq!(rig.core.list_liked().len(), 1);
+
+        click(&mut vis, "back");
+        assert!(vis.debug_bounds("liked-row-0").is_none());
+        assert!(vis.debug_bounds("open-liked").is_some());
+        set_track(&mut vis);
+        let nodes = aria_nodes(&mut vis);
+        assert_eq!(
+            find(&nodes, "Button", "Unlike Band \u{2013} Song").unwrap()["toggled"],
+            "True",
+            "the bar shows what the Liked view restored"
+        );
+    }
+
+    #[gpui::test]
+    fn browse_stations_leaves_the_empty_liked_view(cx: &mut TestAppContext) {
+        let rig = rig("{}", true);
+        let (mut vis, _) = open(cx, &rig);
+        click(&mut vis, "open-liked");
+        assert!(vis.debug_bounds("liked-browse").is_some());
+        click(&mut vis, "liked-browse");
+        assert!(vis.debug_bounds("tile-s1").is_some(), "back on the Grid");
     }
 }

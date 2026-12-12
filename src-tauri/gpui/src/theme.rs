@@ -6,6 +6,8 @@ pub const WELL: u32 = 0x1b1c20;
 pub const HAIRLINE: u32 = 0x33353b;
 pub const INK: u32 = 0xe6e1d6;
 pub const INK_DIM: u32 = 0x918f8a;
+/// Reserved for Liked: the heart.
+pub const SODIUM: u32 = 0xffc83a;
 /// INK brightened 8%: the filled primary button's hover.
 pub const INK_HOVER: u32 = 0xf8f3e7;
 

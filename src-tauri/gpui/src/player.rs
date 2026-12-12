@@ -17,10 +17,12 @@ use gpui::{
 use somafm_core::Core;
 use somafm_core::feed::Station;
 use somafm_core::history::HistoryEntry;
+use somafm_core::liked::LikedTrack;
 use somafm_core::player::spectrum::BANDS;
 use somafm_core::player::{DEFAULT_VOLUME, PlayerState, Status};
 use tokio::runtime::Handle;
 
+use crate::tracks::track_text;
 use crate::{parts, theme};
 
 /// Visualizer height in px; a silent band still draws a line this tall.
@@ -37,6 +39,13 @@ enum History {
     Unavailable,
 }
 
+/// The screen changed something other views show.
+pub enum PlayerEvent {
+    LikedChanged,
+}
+
+impl gpui::EventEmitter<PlayerEvent> for PlayerScreen {}
+
 pub struct PlayerScreen {
     core: Arc<Core>,
     rt: Handle,
@@ -45,6 +54,8 @@ pub struct PlayerScreen {
     show_visualizer: bool,
     /// The selected Station is one of the Favourites.
     favourite: bool,
+    /// Liked tracks, newest first, as the core held them at the last refresh.
+    liked: Vec<LikedTrack>,
     bands: [f32; BANDS],
     history: History,
     /// The (Station, now-playing raw) the history was last requested for.
@@ -70,6 +81,7 @@ impl PlayerScreen {
             station: None,
             show_visualizer: false,
             favourite: false,
+            liked: Vec::new(),
             bands: [0.0; BANDS],
             history: History::Empty,
             requested: None,
@@ -89,6 +101,7 @@ impl PlayerScreen {
         self.state = self.core.player_state();
         let settings = self.core.settings();
         self.show_visualizer = settings.show_visualizer;
+        self.liked = self.core.list_liked();
         self.favourite = self
             .state
             .station_id
@@ -152,6 +165,25 @@ impl PlayerScreen {
             .ok();
         })
         .detach();
+    }
+
+    fn is_liked(&self, raw: &str) -> bool {
+        self.state.station_id.as_ref().is_some_and(|id| {
+            self.liked
+                .iter()
+                .any(|t| &t.station_id == id && t.raw == raw)
+        })
+    }
+
+    /// Likes or unlikes the (selected Station, raw) pair through the core. Only the Now
+    /// playing track and the Station's history rows offer it, so no other track can be liked.
+    fn toggle_like(&mut self, raw: &str, cx: &mut Context<Self>) {
+        if let Some(id) = &self.state.station_id {
+            let _ = self.core.toggle_like(id, raw);
+            self.liked = self.core.list_liked();
+            cx.emit(PlayerEvent::LikedChanged);
+            cx.notify();
+        }
     }
 
     fn toggle_playback(&mut self) {
@@ -340,17 +372,27 @@ impl PlayerScreen {
                     .child(station.description.clone()),
             );
         }
+        let heart = self.state.now_playing.as_ref().map(|np| {
+            let raw = np.raw.clone();
+            parts::heart_button(
+                "heart-now",
+                &np.raw,
+                self.is_liked(&np.raw),
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_like(&raw, cx)),
+            )
+        });
         info = info.child(
             div()
-                .id("now")
-                .role(Role::Label)
-                .aria_label(now.clone())
                 .w_full()
                 .min_h(px(32.))
                 .flex()
                 .items_center()
+                .gap(px(8.))
                 .child(
                     div()
+                        .id("now")
+                        .role(Role::Label)
+                        .aria_label(now.clone())
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
@@ -358,7 +400,8 @@ impl PlayerScreen {
                         .text_ellipsis()
                         .font_weight(FontWeight::MEDIUM)
                         .child(now),
-                ),
+                )
+                .children(heart),
         );
         info.child(self.transport(hue, cx))
     }
@@ -612,7 +655,7 @@ impl PlayerScreen {
             )
     }
 
-    fn history(&self, hue: u32) -> impl IntoElement {
+    fn history(&self, hue: u32, cx: &mut Context<Self>) -> impl IntoElement {
         let live_raw = match (&self.state.status, &self.state.now_playing) {
             (Status::Playing, Some(np)) => Some(np.raw.as_str()),
             _ => None,
@@ -654,7 +697,21 @@ impl PlayerScreen {
                     .aria_label("Station history");
                 for (i, entry) in entries.iter().enumerate() {
                     let live = i == 0 && live_raw == Some(entry.raw.as_str());
-                    list = list.child(history_row(i, entry, live, hue));
+                    let raw = entry.raw.clone();
+                    let heart = parts::heart_button(
+                        format!("heart-history-{i}"),
+                        &entry.raw,
+                        self.is_liked(&entry.raw),
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_like(&raw, cx)),
+                    );
+                    list = list.child(history_row(
+                        i,
+                        entry,
+                        live,
+                        hue,
+                        self.is_liked(&entry.raw),
+                        heart,
+                    ));
                 }
                 section = section.child(list);
             }
@@ -664,8 +721,15 @@ impl PlayerScreen {
     }
 }
 
-fn history_row(i: usize, entry: &HistoryEntry, live: bool, hue: u32) -> impl IntoElement {
-    let text = track_text(&entry.artist, &entry.title);
+fn history_row(
+    i: usize,
+    entry: &HistoryEntry,
+    live: bool,
+    hue: u32,
+    liked: bool,
+    heart: impl IntoElement,
+) -> impl IntoElement {
+    let text = track_text(Some(&entry.artist), &entry.title);
     let when = DateTime::from_timestamp(entry.time as i64, 0)
         // shortcut: fixed 24-hour HH:MM instead of the locale's time format; switch to the locale once a formatter is in place.
         .map(|t| t.with_timezone(&Local).format("%H:%M").to_string())
@@ -683,12 +747,19 @@ fn history_row(i: usize, entry: &HistoryEntry, live: bool, hue: u32) -> impl Int
         .pl(px(16.))
         .border_b_1()
         .border_color(rgba(0xffff_ff0d))
-        .text_color(rgb(if live { theme::INK } else { theme::INK_DIM }))
+        .text_color(rgb(if live || liked {
+            theme::INK
+        } else {
+            theme::INK_DIM
+        }))
         .when(live, |row| {
             row.font_weight(FontWeight::MEDIUM)
                 .child(hue_line(2.0, hue))
         })
-        .when(!live, |row| row.child(hue_line(1.0, hue)))
+        .when(!live && !liked, |row| row.child(hue_line(1.0, hue)))
+        .when(liked, |row| {
+            row.child(sodium_lines(i, if live { 5.0 } else { 0.0 }))
+        })
         .child(
             div()
                 .flex_1()
@@ -698,6 +769,7 @@ fn history_row(i: usize, entry: &HistoryEntry, live: bool, hue: u32) -> impl Int
                 .text_ellipsis()
                 .child(text),
         )
+        .child(heart)
         .child(
             div()
                 .flex_none()
@@ -705,6 +777,36 @@ fn history_row(i: usize, entry: &HistoryEntry, live: bool, hue: u32) -> impl Int
                 .text_right()
                 .font_features(tabular())
                 .child(when),
+        )
+}
+
+/// The doubled 1px sodium line of a liked history row (two lines with a 1px gap), `left` px
+/// from the edge: 5 inside the live marker.
+fn sodium_lines(i: usize, left: f32) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(4.))
+        .bottom(px(4.))
+        .w(px(3.))
+        .debug_selector(move || format!("history-liked-{i}"))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(px(1.))
+                .bg(rgb(theme::SODIUM)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(2.))
+                .top_0()
+                .bottom_0()
+                .w(px(1.))
+                .bg(rgb(theme::SODIUM)),
         )
 }
 
@@ -733,15 +835,6 @@ fn bloom(hue: u32) -> Vec<BoxShadow> {
         spread_radius: px(0.),
         inset: false,
     }]
-}
-
-/// "artist – title", or the title alone when the artist is blank.
-fn track_text(artist: &str, title: &str) -> String {
-    if artist.is_empty() {
-        title.to_string()
-    } else {
-        format!("{artist} – {title}")
-    }
 }
 
 /// One 1px line per band, spread edge to edge, as the Svelte `Visualizer` draws them.
@@ -793,7 +886,7 @@ impl Render for PlayerScreen {
             plate = plate.child(self.visualizer(self.hue()));
         }
         if self.state.station_id.is_some() {
-            plate = plate.child(self.history(self.hue()));
+            plate = plate.child(self.history(self.hue(), cx));
         }
         div()
             .id("player")
@@ -826,6 +919,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::PlayerScreen;
+    use crate::testing::aria_nodes;
 
     /// What station `s1`'s stream is: a real MP3, or a server that accepts and never answers
     /// (so playback stays Connecting).
@@ -1038,18 +1132,6 @@ mod tests {
         assert!((saved["volume"].as_f64().unwrap() - 0.6).abs() < 1e-6);
     }
 
-    /// The aria properties of every node in the window's accessibility tree, redrawn first.
-    fn aria_nodes(vis: &mut VisualTestContext) -> Vec<serde_json::Value> {
-        let tree = vis.update(|w, _| w.debug_a11y_tree_json()).unwrap();
-        let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-        tree["nodes"]
-            .as_object()
-            .unwrap()
-            .values()
-            .map(|node| node["aria"].clone())
-            .collect()
-    }
-
     /// The node with this role and name.
     fn node<'a>(nodes: &'a [serde_json::Value], role: &str, label: &str) -> &'a serde_json::Value {
         nodes
@@ -1098,5 +1180,100 @@ mod tests {
         );
         assert_eq!(node(&nodes, "Status", "Connecting")["role"], "Status");
         rig.core.stop();
+    }
+
+    /// Makes `raw` the Now playing track: the fixtures have no ICY stream to supply one.
+    fn set_now_playing(
+        vis: &mut VisualTestContext,
+        window: WindowHandle<PlayerScreen>,
+        raw: Option<&str>,
+    ) {
+        window
+            .update(vis, |screen, _, cx| {
+                screen.state.now_playing = raw.map(|raw| {
+                    let (artist, title) = crate::tracks::split_raw(raw);
+                    somafm_core::player::NowPlaying {
+                        raw: raw.into(),
+                        artist,
+                        title,
+                    }
+                });
+                cx.notify();
+            })
+            .unwrap();
+        vis.run_until_parked();
+    }
+
+    fn click(vis: &mut VisualTestContext, selector: &'static str) {
+        let at = vis.debug_bounds(selector).unwrap().center();
+        vis.simulate_click(at, Modifiers::default());
+        vis.run_until_parked();
+    }
+
+    const SONGS: &str = r#"{"songs":[{"title":"Song","artist":"Band","date":"1700000000"}]}"#;
+
+    #[gpui::test]
+    fn hearts_toggle_the_liked_track_and_dedupe_between_now_playing_and_history(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig(r#"{"lastStationId":"s1"}"#, Some(SONGS));
+        let (mut vis, window) = open(cx, &rig);
+        vis.simulate_accessibility_activation();
+        settle(&mut vis, window, "the first history row", |vis| {
+            vis.debug_bounds("history-row-0").is_some()
+        });
+        set_now_playing(&mut vis, window, Some("Band - Song"));
+
+        // Both hearts are unfilled and named for the track.
+        let nodes = aria_nodes(&mut vis);
+        let hearts: Vec<_> = nodes
+            .iter()
+            .filter(|a| a["role"] == "Button" && a["label"] == "Like Band \u{2013} Song")
+            .collect();
+        assert_eq!(
+            hearts.len(),
+            2,
+            "one on Now playing, one on the history row"
+        );
+        assert!(hearts.iter().all(|h| h["toggled"] == "False"));
+
+        // Liking from the history row fills the Now playing heart too: one Liked track.
+        assert!(vis.debug_bounds("history-liked-0").is_none());
+        click(&mut vis, "heart-history-0");
+        assert!(
+            vis.debug_bounds("history-liked-0").is_some(),
+            "a liked history row carries the doubled sodium line"
+        );
+        let liked = rig.core.list_liked();
+        assert_eq!(liked.len(), 1);
+        assert_eq!(
+            (liked[0].station_id.as_str(), liked[0].raw.as_str()),
+            ("s1", "Band - Song")
+        );
+        let nodes = aria_nodes(&mut vis);
+        let hearts: Vec<_> = nodes
+            .iter()
+            .filter(|a| a["role"] == "Button" && a["label"] == "Unlike Band \u{2013} Song")
+            .collect();
+        assert_eq!(hearts.len(), 2);
+        assert!(hearts.iter().all(|h| h["toggled"] == "True"));
+
+        // Liking the same raw from Now playing does not add a second Liked track; it unlikes.
+        click(&mut vis, "heart-now");
+        assert!(rig.core.list_liked().is_empty());
+        click(&mut vis, "heart-now");
+        assert_eq!(rig.core.list_liked().len(), 1);
+    }
+
+    #[gpui::test]
+    fn there_is_no_heart_without_a_current_track(cx: &mut TestAppContext) {
+        let rig = rig(r#"{"lastStationId":"s1"}"#, None);
+        let (mut vis, window) = open(cx, &rig);
+        settle(&mut vis, window, "the restored Station", |_| true);
+        assert!(vis.debug_bounds("heart-now").is_none());
+        set_now_playing(&mut vis, window, Some("Band - Song"));
+        assert!(vis.debug_bounds("heart-now").is_some());
+        set_now_playing(&mut vis, window, None);
+        assert!(vis.debug_bounds("heart-now").is_none());
     }
 }
