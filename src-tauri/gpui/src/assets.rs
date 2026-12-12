@@ -11,6 +11,14 @@ impl AssetSource for Assets {
         Ok(match path {
             "icons/volume.svg" => Some(Cow::Borrowed(include_bytes!("../assets/icons/volume.svg"))),
             "icons/mute.svg" => Some(Cow::Borrowed(include_bytes!("../assets/icons/mute.svg"))),
+            "icons/play.svg" => Some(Cow::Borrowed(include_bytes!("../assets/icons/play.svg"))),
+            "icons/star.svg" => Some(Cow::Borrowed(include_bytes!("../assets/icons/star.svg"))),
+            "icons/star-filled.svg" => Some(Cow::Borrowed(include_bytes!(
+                "../assets/icons/star-filled.svg"
+            ))),
+            "icons/warning.svg" => {
+                Some(Cow::Borrowed(include_bytes!("../assets/icons/warning.svg")))
+            }
             _ => None,
         })
     }

@@ -6915,13 +6915,17 @@ dependencies = [
 name = "somafm-gpui"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "chrono",
+ "futures",
  "gpui",
+ "gpui_http_client",
  "gpui_platform",
  "gtk",
  "image",
  "interprocess",
  "raw-window-handle",
+ "reqwest 0.12.28",
  "serde_json",
  "somafm-core",
  "tempfile",

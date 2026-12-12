@@ -14,6 +14,11 @@ tray-icon = "0.28"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 chrono = "0.4"
+# Station images: gpui's img() fetches through this client, which runs on reqwest (rustls).
+http_client = { package = "gpui_http_client", version = "=0.3.0" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+futures = "0.3"
+anyhow = "1"
 
 # gtk must be the version libappindicator (pulled by tray-icon) uses: 0.19.
 [target.'cfg(target_os = "linux")'.dependencies]

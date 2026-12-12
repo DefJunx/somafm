@@ -18,10 +18,10 @@ use somafm_core::Core;
 use somafm_core::feed::Station;
 use somafm_core::history::HistoryEntry;
 use somafm_core::player::spectrum::BANDS;
-use somafm_core::player::{DEFAULT_VOLUME, PlayerState, Status, ToggleAction, toggle_action};
+use somafm_core::player::{DEFAULT_VOLUME, PlayerState, Status};
 use tokio::runtime::Handle;
 
-use crate::theme;
+use crate::{parts, theme};
 
 /// Visualizer height in px; a silent band still draws a line this tall.
 const VIZ_H: f32 = 56.0;
@@ -43,6 +43,8 @@ pub struct PlayerScreen {
     state: PlayerState,
     station: Option<Station>,
     show_visualizer: bool,
+    /// The selected Station is one of the Favourites.
+    favourite: bool,
     bands: [f32; BANDS],
     history: History,
     /// The (Station, now-playing raw) the history was last requested for.
@@ -54,6 +56,7 @@ pub struct PlayerScreen {
     primary_focus: FocusHandle,
     mute_focus: FocusHandle,
     volume_focus: FocusHandle,
+    favourite_focus: FocusHandle,
 }
 
 impl PlayerScreen {
@@ -66,6 +69,7 @@ impl PlayerScreen {
             rt,
             station: None,
             show_visualizer: false,
+            favourite: false,
             bands: [0.0; BANDS],
             history: History::Empty,
             requested: None,
@@ -74,6 +78,7 @@ impl PlayerScreen {
             primary_focus: cx.focus_handle(),
             mute_focus: cx.focus_handle(),
             volume_focus: cx.focus_handle(),
+            favourite_focus: cx.focus_handle(),
         };
         screen.refresh(cx);
         screen
@@ -82,7 +87,13 @@ impl PlayerScreen {
     /// Re-reads the core. Called on every core event that can change what the screen shows.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.state = self.core.player_state();
-        self.show_visualizer = self.core.settings().show_visualizer;
+        let settings = self.core.settings();
+        self.show_visualizer = settings.show_visualizer;
+        self.favourite = self
+            .state
+            .station_id
+            .as_ref()
+            .is_some_and(|id| settings.favourites.contains(id));
         self.station = self.state.station_id.as_ref().and_then(|id| {
             self.core
                 .stations()
@@ -143,17 +154,15 @@ impl PlayerScreen {
         .detach();
     }
 
-    /// The transport button: Stop while playing, Play or Retry otherwise. Inert while connecting.
     fn toggle_playback(&mut self) {
-        if matches!(self.state.status, Status::Connecting { .. }) {
-            return;
-        }
-        match toggle_action(&self.state) {
-            ToggleAction::Stop => self.core.stop(),
-            ToggleAction::Play(id) => {
-                let _ = self.core.play(&id);
-            }
-            ToggleAction::Nothing => {}
+        parts::toggle_playback(&self.core, &self.state);
+    }
+
+    fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.state.station_id.clone() {
+            let _ = self.core.toggle_favourite(&id);
+            self.favourite = self.core.settings().favourites.contains(&id);
+            cx.notify();
         }
     }
 
@@ -219,27 +228,12 @@ impl PlayerScreen {
         self.show_visualizer && matches!(self.state.status, Status::Playing)
     }
 
-    /// The badge's name (for assistive tech) and its visible text.
     fn status_badge(&self) -> (&'static str, String) {
-        match &self.state.status {
-            Status::Playing => ("Playing", "Playing".into()),
-            Status::Stopped => ("Paused", "Paused".into()),
-            Status::Connecting { reconnecting: true } => ("Reconnecting", "Reconnecting...".into()),
-            Status::Connecting {
-                reconnecting: false,
-            } => ("Connecting", "Connecting...".into()),
-            Status::Error { message, .. } => ("Error", message.clone()),
-        }
+        parts::status_text(&self.state.status)
     }
 
-    /// The transport button's text, and whether it is busy connecting.
     fn primary_label(&self) -> (&'static str, bool) {
-        match self.state.status {
-            Status::Playing => ("Stop", false),
-            Status::Connecting { .. } => ("Connecting", true),
-            Status::Error { .. } => ("Retry", false),
-            Status::Stopped => ("Play", false),
-        }
+        parts::primary_label(&self.state.status)
     }
 
     fn head(&self, title: &str, cx: &mut Context<Self>) -> impl IntoElement {
@@ -248,23 +242,27 @@ impl PlayerScreen {
             .flex_wrap()
             .gap(px(24.))
             .child(
-                // shortcut: no Station art yet, so the name stands in as the Svelte fallback does; load images with img() once the HTTP client lands (issue 04).
                 div()
                     .flex_none()
                     .size(px(216.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .overflow_hidden()
                     .bg(rgb(theme::WELL))
                     .border_1()
                     .border_color(rgb(theme::HAIRLINE))
-                    .child(
-                        div()
+                    .child(match &self.station {
+                        Some(s) => parts::station_image(s.xl_image.clone(), s.title.clone())
+                            .into_any_element(),
+                        None => div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .p(px(16.))
                             .font_weight(FontWeight::BOLD)
                             .text_center()
-                            .child(title.to_string()),
-                    ),
+                            .child(title.to_string())
+                            .into_any_element(),
+                    }),
             )
             .child(self.info(title, cx))
     }
@@ -544,6 +542,55 @@ impl PlayerScreen {
                             .child(format!("{}", (volume * 100.0).round() as u32)),
                     ),
             )
+            .when(self.state.station_id.is_some(), |row| {
+                let label = if self.favourite {
+                    "Remove from Favourites"
+                } else {
+                    "Add to Favourites"
+                };
+                row.child(
+                    div()
+                        .id("favourite")
+                        .debug_selector(|| "favourite".into())
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .aria_toggled(if self.favourite {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .track_focus(&self.favourite_focus)
+                        .tab_index(0)
+                        .flex_none()
+                        .size(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(rgb(theme::HAIRLINE))
+                        .cursor_pointer()
+                        .focus_visible(|s| s.border_2().border_color(rgb(hue)))
+                        .hover(|s| s.border_color(rgb(theme::INK_DIM)))
+                        .on_click(
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_favourite(cx)),
+                        )
+                        .child(
+                            svg()
+                                .path(if self.favourite {
+                                    "icons/star-filled.svg"
+                                } else {
+                                    "icons/star.svg"
+                                })
+                                .size(px(16.))
+                                .text_color(rgb(if self.favourite {
+                                    theme::INK
+                                } else {
+                                    theme::INK_DIM
+                                })),
+                        ),
+                )
+            })
     }
 
     fn visualizer(&self, hue: u32) -> impl IntoElement {

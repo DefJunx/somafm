@@ -1,11 +1,17 @@
 //! GPUI shell over `somafm_core`: window, tray, close-to-tray, single instance and media
-//! controls. The window shows the Player screen.
+//! controls. The window shows the Grid, the Player screen and the NowPlayingBar.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+mod grid;
+mod http;
+mod parts;
 mod player;
+mod root;
 mod single_instance;
+#[cfg(test)]
+mod testing;
 mod theme;
 mod tray;
 
@@ -18,7 +24,7 @@ use gpui::{
     WindowOptions, px, size,
 };
 use gpui_platform::application;
-use player::PlayerScreen;
+use root::Root;
 use somafm_core::player::decode::{PcmSink, RodioSink};
 use somafm_core::player::spectrum::BANDS;
 use somafm_core::player::{SinkFactory, ToggleAction, toggle_action};
@@ -47,7 +53,7 @@ struct Shell {
     core: Arc<Core>,
     rt: Handle,
     tray: Tray,
-    window: Option<WindowHandle<PlayerScreen>>,
+    window: Option<WindowHandle<Root>>,
 }
 
 impl Shell {
@@ -62,11 +68,7 @@ impl Shell {
     }
 }
 
-async fn open(
-    cx: &mut AsyncApp,
-    core: &Arc<Core>,
-    rt: &Handle,
-) -> Option<WindowHandle<PlayerScreen>> {
+async fn open(cx: &mut AsyncApp, core: &Arc<Core>, rt: &Handle) -> Option<WindowHandle<Root>> {
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::centered(None, size(px(800.), px(600.)), cx)),
         window_min_size: Some(size(px(480.), px(520.))),
@@ -78,9 +80,7 @@ async fn open(
     });
     let (core, rt) = (core.clone(), rt.clone());
     match cx
-        .open_window(options, |_, cx| {
-            cx.new(|cx| PlayerScreen::new(core, rt, cx))
-        })
+        .open_window(options, |_, cx| cx.new(|cx| Root::new(core, rt, cx)))
         .await
     {
         Ok(window) => Some(window),
@@ -93,7 +93,7 @@ async fn open(
 
 /// Windows needs the HWND for the media controls (SMTC).
 #[cfg(windows)]
-fn hwnd(window: &WindowHandle<PlayerScreen>, cx: &mut AsyncApp) -> Option<*mut std::ffi::c_void> {
+fn hwnd(window: &WindowHandle<Root>, cx: &mut AsyncApp) -> Option<*mut std::ffi::c_void> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     window
         .update(cx, |_, win, _| {
@@ -154,12 +154,12 @@ async fn run_shell(cx: &mut AsyncApp, mut shell: Shell, rx: mpsc::Receiver<Msg>)
             match msg {
                 Msg::CoreChanged => {
                     if let Some(w) = &shell.window {
-                        let _ = w.update(cx, |screen, _, cx| screen.refresh(cx));
+                        let _ = w.update(cx, |root, _, cx| root.refresh(cx));
                     }
                 }
                 Msg::Spectrum(bands) => {
                     if let Some(w) = &shell.window {
-                        let _ = w.update(cx, |screen, _, cx| screen.set_bands(bands, cx));
+                        let _ = w.update(cx, |root, _, cx| root.set_bands(bands, cx));
                     }
                 }
                 Msg::WindowClosed(id) => {
@@ -189,9 +189,11 @@ fn main() {
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let dirs = Dirs::resolve(IDENTIFIER).expect("no OS config dirs");
     let rt = runtime.handle().clone();
+    let rt_images = rt.clone();
 
     application()
         .with_assets(assets::Assets)
+        .with_http_client(http::ReqwestClient::new(rt_images))
         .run(move |cx: &mut App| {
             // Closing the window only hides it: the process and the tray stay until Quit.
             cx.set_quit_mode(QuitMode::Explicit);
