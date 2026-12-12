@@ -1,7 +1,7 @@
 //! Plain-JSON `Persist` backend plus app directory resolution.
 //! Writes the same flat JSON object `tauri-plugin-store` wrote, so existing files load unchanged.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde_json::{Map, Value};
@@ -59,17 +59,22 @@ impl JsonFile {
         }
     }
 
-    /// Atomic write: temp file in the same dir, then rename over the file.
     fn write(&self, value: &Value) -> std::io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut tmp = self.path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
-        std::fs::rename(&tmp, &self.path)
+        write_atomic(&self.path, &serde_json::to_vec_pretty(value)?)
     }
+}
+
+/// Atomic write: temp file in the same dir, then rename over the file. Shared by every
+/// file the core writes.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
 }
 
 impl SettingsPersist for JsonFile {

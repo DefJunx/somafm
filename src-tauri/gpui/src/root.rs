@@ -20,6 +20,7 @@ use crate::grid::{GridEvent, GridScreen};
 use crate::liked::{self, LikedEvent, LikedScreen};
 use crate::parts::{self, station_image, status_badge};
 use crate::player::{PlayerEvent, PlayerScreen};
+use crate::settings_menu::{SettingsChanged, SettingsMenu};
 use crate::theme;
 
 const BAR_H: f32 = 56.0;
@@ -39,8 +40,11 @@ pub struct Root {
     liked: Vec<LikedTrack>,
     /// Stays alive under the Player screen, so its filters survive.
     grid: Entity<GridScreen>,
+    /// The gear and its popover, at the right of the nav row.
+    settings: Entity<SettingsMenu>,
     screen: Screen,
     _open_player: Subscription,
+    _settings: Subscription,
     /// Listens to the screen that is up (Player or Liked).
     _screen: Option<Subscription>,
 }
@@ -51,6 +55,11 @@ impl Root {
         let open_player = cx.subscribe(&grid, |this, _, GridEvent::OpenPlayer, cx| {
             this.open_player(cx)
         });
+        let settings = cx.new(|cx| SettingsMenu::new(core.clone(), cx));
+        // A toggle in the popover changes what the Player screen shows (the Visualizer).
+        let settings_changed = cx.subscribe(&settings, |this, _, _: &SettingsChanged, cx| {
+            this.refresh(cx)
+        });
         let mut root = Self {
             state: core.player_state(),
             station: None,
@@ -58,8 +67,10 @@ impl Root {
             core,
             rt,
             grid,
+            settings,
             screen: Screen::Grid,
             _open_player: open_player,
+            _settings: settings_changed,
             _screen: None,
         };
         root.refresh(cx);
@@ -77,6 +88,7 @@ impl Root {
                 .find(|s| &s.id == id)
         });
         self.grid.update(cx, |grid, cx| grid.refresh(cx));
+        self.settings.update(cx, |menu, cx| menu.refresh(cx));
         if let Screen::Player(player) = &self.screen {
             player.update(cx, |player, cx| player.refresh(cx));
         }
@@ -197,8 +209,6 @@ impl Root {
             .flex()
             .flex_none()
             .gap(px(8.))
-            .m(px(16.))
-            .mb_0()
             .child(stations)
             .child(liked)
     }
@@ -360,7 +370,17 @@ impl Render for Root {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.nav(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_between()
+                    .m(px(16.))
+                    .mb_0()
+                    .child(self.nav(cx))
+                    .child(self.settings.clone()),
+            )
             .child(div().flex_1().min_h_0().child(body));
         div()
             .size_full()
@@ -539,6 +559,22 @@ mod tests {
             "True",
             "the bar shows what the Liked view restored"
         );
+    }
+
+    #[gpui::test]
+    fn the_gear_sits_in_the_nav_row_on_every_screen(cx: &mut TestAppContext) {
+        let rig = rig(r#"{"showVisualizer":true}"#, true);
+        let (mut vis, _) = open(cx, &rig);
+        for screen in ["tile-s1", "open-liked", "back"] {
+            click(&mut vis, screen);
+            assert!(vis.debug_bounds("settings").is_some(), "gear on {screen}");
+        }
+        click(&mut vis, "tile-s1");
+        click(&mut vis, "settings");
+        click(&mut vis, "show-visualizer");
+        assert!(!rig.core.settings().show_visualizer);
+        click(&mut vis, "fade-audio");
+        assert!(!rig.core.settings().fade_audio);
     }
 
     #[gpui::test]

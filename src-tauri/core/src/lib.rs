@@ -10,6 +10,7 @@ pub mod settings;
 pub mod store;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+pub mod window_state;
 
 use std::sync::{Arc, Mutex};
 
@@ -272,6 +273,12 @@ impl Core {
     /// The Player screen is (not) showing the Visualizer; `Spectrum` events flow only while it is.
     pub fn set_visualizer_active(&self, active: bool) {
         self.player.set_visualizer_active(active);
+    }
+
+    /// Whether the settings file is new, so the OS reduced-motion preference still matters:
+    /// ask the OS only when this holds.
+    pub fn first_run_armed(&self) -> bool {
+        self.settings.first_run_armed()
     }
 
     /// Called once at startup with the OS reduced-motion preference; only a

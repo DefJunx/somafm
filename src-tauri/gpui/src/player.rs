@@ -1061,6 +1061,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_visualizer_setting_decides_whether_a_playing_station_shows_it(cx: &mut TestAppContext) {
+        let rig = rig(r#"{"lastStationId":"s1","showVisualizer":false}"#, None);
+        let (mut vis, window) = open(cx, &rig);
+        let core = rig.core.clone();
+        core.play("s1").unwrap();
+        settle(&mut vis, window, "playback to start", |_| {
+            core.player_state().status == Status::Playing
+        });
+        assert!(
+            vis.debug_bounds("visualizer").is_none(),
+            "off in settings: not drawn while playing"
+        );
+
+        core.set_show_visualizer(true);
+        refresh(&mut vis, window);
+        assert!(vis.debug_bounds("visualizer").is_some());
+
+        core.set_show_visualizer(false);
+        refresh(&mut vis, window);
+        assert!(vis.debug_bounds("visualizer").is_none());
+    }
+
+    #[gpui::test]
     fn history_says_unavailable_when_its_fetch_fails(cx: &mut TestAppContext) {
         let rig = rig(r#"{"lastStationId":"s1"}"#, None);
         let (mut vis, window) = open(cx, &rig);

@@ -291,6 +291,11 @@ impl SettingsService {
         self.inner.first_run.store(true, Ordering::SeqCst);
     }
 
+    /// Whether the first-run reduced-motion default may still be applied.
+    pub fn first_run_armed(&self) -> bool {
+        self.inner.first_run.load(Ordering::SeqCst)
+    }
+
     /// The frontend reports the OS reduced-motion preference once at startup.
     /// It only matters on a first run, where it turns the Visualizer off; the
     /// chance is used up by the first call, so a saved value is never overridden.
