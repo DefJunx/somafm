@@ -1,6 +1,7 @@
 [package]
 name = "somafm-gpui"
-publish = false # versionless: the root Cargo.toml is the version source
+version.workspace = true
+publish = false
 license = "MIT"
 description = "GPUI shell over somafm-core: window, tray, close-to-tray, single instance, media controls"
 edition = "2024"

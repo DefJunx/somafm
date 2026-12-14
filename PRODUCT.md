@@ -6,7 +6,7 @@
 
 web
 
-A Tauri 2 desktop app (Linux, macOS, Windows) whose UI is a Svelte webview. The interface is the same on every OS; native integration comes from the shell (tray, media keys, OS now-playing overlay), not from per-OS design languages.
+A native desktop app (Linux, macOS, Windows) written in Rust, with its UI drawn by GPUI. The interface is the same on every OS; native integration comes from the app shell (tray, media keys, OS now-playing overlay), not from per-OS design languages.
 
 ## Users
 

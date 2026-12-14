@@ -1,5 +1,5 @@
 # cargo-packager config for the GPUI binary. Run from src-tauri/gpui.
-# No `version` here: the release workflow copies it from src-tauri/Cargo.toml
+# No `version` here: the release workflow copies it from [workspace.package] in src-tauri/Cargo.toml
 # into the first line before running cargo-packager (see release.yml).
 name = "somafm"
 productName = "somafm"

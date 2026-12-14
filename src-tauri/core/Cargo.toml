@@ -1,6 +1,7 @@
 [package]
 name = "somafm-core"
-publish = false # versionless: the root Cargo.toml is the version source
+version.workspace = true
+publish = false
 license = "MIT"
 description = "UI-agnostic SomaFM engine: player, feed, settings, liked tracks, history, media controls"
 edition = "2024"

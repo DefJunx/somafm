@@ -1,5 +1,5 @@
 //! UI-agnostic core: player, feed, settings, Liked tracks, Station history and media
-//! controls. A UI (Tauri today) calls the `Core` methods and forwards `Event`s.
+//! controls. A UI (GPUI today) calls the `Core` methods and forwards `Event`s.
 
 pub mod feed;
 pub mod history;

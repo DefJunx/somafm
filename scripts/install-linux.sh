@@ -11,8 +11,9 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Paths
 BUILD_DIR="$PROJECT_ROOT/src-tauri/target/release"
-BINARY_NAME="somafm"
-BINARY_PATH="$BUILD_DIR/$BINARY_NAME"
+SOURCE_BINARY_NAME="somafm-gpui"  # what cargo builds
+BINARY_NAME="somafm"              # what gets installed
+BINARY_PATH="$BUILD_DIR/$SOURCE_BINARY_NAME"
 DESKTOP_TEMPLATE="$PROJECT_ROOT/somafm.desktop"
 ICON_SOURCE="$PROJECT_ROOT/src-tauri/icons/icon.png"
 
@@ -30,7 +31,7 @@ mkdir -p "$ICON_DIR"
 # Check if binary exists
 if [ ! -f "$BINARY_PATH" ]; then
     echo "Error: Binary not found at $BINARY_PATH"
-    echo "Please run: pnpm tauri build --no-bundle"
+    echo "Please run: cargo build --release -p somafm-gpui --manifest-path src-tauri/Cargo.toml"
     exit 1
 fi
 

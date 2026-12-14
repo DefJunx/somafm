@@ -1,6 +1,6 @@
 # somafm
 
-An unofficial desktop player for [SomaFM](https://somafm.com), the listener-supported internet radio service. Built with Tauri, Svelte and Rust.
+An unofficial desktop player for [SomaFM](https://somafm.com), the listener-supported internet radio service. Built with Rust and [GPUI](https://www.gpui.rs).
 
 > **Disclaimer:** This is an independent project. It is not affiliated with, endorsed by, or sponsored by SomaFM. SomaFM is a listener-supported, commercial-free service, so please consider [supporting them](https://somafm.com).
 
@@ -36,9 +36,9 @@ Prebuilt binaries for Linux, macOS and Windows are on the [releases page](https:
 
 | Platform | Build | Install |
 | --- | --- | --- |
-| Linux | `pnpm build:linux` | `./scripts/install-linux.sh` (installs to `~/.local`) |
-| macOS | `pnpm build:macos` | Copy `somafm.app` to `/Applications` |
-| Windows | `pnpm build:windows` | Run the generated NSIS installer |
+| Linux | `cargo build --release -p somafm-gpui --manifest-path src-tauri/Cargo.toml` (inside the toolbox, see [BUILD.md](BUILD.md)) | `./scripts/install-linux.sh` (installs to `~/.local`) |
+| macOS | `cargo packager --release --formats dmg` from `src-tauri/gpui` | Open the generated `.dmg` |
+| Windows | `cargo packager --release --formats nsis` from `src-tauri/gpui` | Run the generated NSIS installer |
 
 ## Verifying downloads
 
@@ -64,35 +64,34 @@ A successful attestation check proves the file was built by this repository's re
 
 ## Build from source
 
-Prerequisites: Rust stable ([rustup](https://rustup.rs/)), Node.js LTS and pnpm. On Linux you also need the GPUI development libraries (fontconfig, Wayland, xkbcommon, xcb, Vulkan loader, GTK 3, ayatana-appindicator, libdbus) and WebKitGTK for the Tauri build; see [BUILD.md](BUILD.md).
+Prerequisites: Rust stable ([rustup](https://rustup.rs/)). On Linux you also need the GPUI development libraries (fontconfig, Wayland, xkbcommon, xcb, Vulkan loader, GTK 3, ayatana-appindicator, libdbus); see [BUILD.md](BUILD.md).
 
 ```bash
-pnpm install
-pnpm tauri dev      # run with hot reload (on Linux: pnpm tauri:dev, which uses the toolbox)
-pnpm check          # Rust fmt/clippy/tests, svelte-check and frontend tests
+cargo run -p somafm-gpui --manifest-path src-tauri/Cargo.toml
+cargo fmt --all --check --manifest-path src-tauri/Cargo.toml
+cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --workspace --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Tech stack
 
-- **Shell:** [Tauri 2](https://tauri.app) (tray icon, window state and store plugins)
-- **Frontend:** Svelte 5, TypeScript, Vite, Vitest, [Open Props](https://open-props.style)
-- **Backend:** Rust (edition 2024), tokio, reqwest (rustls), Symphonia, rodio, souvlaki
+- **UI:** [GPUI](https://www.gpui.rs), with a tray icon via tray-icon
+- **Core:** Rust (edition 2024), tokio, reqwest (rustls), Symphonia, rodio, souvlaki
 
 ## Project structure
 
 ```
-src/              Svelte frontend (views/, lib/ state and API wrappers)
 src-tauri/core/    UI-agnostic core crate: player/, feed, settings, liked, history, media_controls, store
-src-tauri/src/    Tauri adapter: commands, tray
-scripts/          install-linux.sh
-docs/adr/         Architecture decision records
-GLOSSARY.md       Domain terms (Station, Grid, Mirror, ...)
-BUILD.md          Build and install guide
+src-tauri/gpui/    GPUI app: window, screens, tray, single instance
+scripts/           install-linux.sh
+docs/adr/          Architecture decision records
+GLOSSARY.md        Domain terms (Station, Grid, Mirror, ...)
+BUILD.md           Build and install guide
 ```
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a PR, run `pnpm check` and make sure it passes. Domain terms used in code and discussion are defined in [GLOSSARY.md](GLOSSARY.md); design decisions are recorded in [docs/adr](docs/adr).
+Issues and pull requests are welcome. Before opening a PR, run the checks in [BUILD.md](BUILD.md#verification) and make sure they pass. Domain terms used in code and discussion are defined in [GLOSSARY.md](GLOSSARY.md); design decisions are recorded in [docs/adr](docs/adr).
 
 ## License
 

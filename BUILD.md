@@ -5,8 +5,6 @@ This guide covers building and installing somafm on Linux (verified), macOS (unv
 ## Prerequisites
 
 - Rust stable (via [rustup](https://rustup.rs/))
-- Node.js LTS
-- pnpm
 
 ## Linux
 
@@ -14,7 +12,7 @@ This guide covers building and installing somafm on Linux (verified), macOS (unv
 
 ### 1. Set up build environment
 
-The build requires the GPUI development libraries (and WebKit, only for the Tauri build that `build:linux` still runs until the Tauri app is removed). Use a Fedora toolbox container to avoid modifying your host system:
+The build requires the GPUI development libraries. Use a Fedora toolbox container to avoid modifying your host system:
 
 ```bash
 toolbox create -c fedora-toolbox-44 -i quay.io/fedora-toolbox/fedora-toolbox:44
@@ -29,8 +27,6 @@ sudo dnf install \
   gtk3-devel \
   libappindicator-gtk3-devel \
   dbus-devel \
-  webkit2gtk4.1-devel \
-  librsvg2-devel \
   alsa-lib-devel \
   openssl-devel \
   gcc \
@@ -45,11 +41,10 @@ Ensure `curl`, `wget`, and `file` are also available (usually pre-installed).
 ### 2. Build the application
 
 ```bash
-pnpm install
-pnpm build:linux   # runs `pnpm tauri build --no-bundle` inside fedora-toolbox-44
+toolbox run -c fedora-toolbox-44 bash -lc 'cargo build --release -p somafm-gpui --manifest-path src-tauri/Cargo.toml'
 ```
 
-The binary will be at `src-tauri/target/release/somafm`.
+The binary will be at `src-tauri/target/release/somafm-gpui`; the install script installs it as `somafm`.
 
 ### 3. Install locally
 
@@ -75,10 +70,8 @@ somafm
 The host system must have these runtime libraries (installed once):
 
 ```bash
-sudo dnf install fontconfig wayland-libs libxkbcommon libxcb vulkan-loader gtk3 libappindicator-gtk3 dbus-libs alsa-lib webkit2gtk4.1
+sudo dnf install fontconfig wayland-libs libxkbcommon libxcb vulkan-loader gtk3 libappindicator-gtk3 dbus-libs alsa-lib
 ```
-
-`webkit2gtk4.1` is only needed by the Tauri build; drop it once the Tauri app is removed.
 
 **Tray on GNOME:** Stock GNOME requires the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). KDE shows the tray natively.
 
@@ -87,18 +80,16 @@ sudo dnf install fontconfig wayland-libs libxkbcommon libxcb vulkan-loader gtk3 
 ### Build
 
 ```bash
-pnpm build:macos   # runs `tauri build --bundles app`
+cargo build --release -p somafm-gpui --manifest-path src-tauri/Cargo.toml
+cargo install cargo-packager --version 0.11.8 --locked
+cd src-tauri/gpui && cargo packager --release --formats dmg
 ```
 
-The bundle will be at `src-tauri/target/release/bundle/macos/somafm.app`.
+The disk image will be in `src-tauri/target/packager/`. See `.github/workflows/release.yml` for the exact steps (the workflow also sets `version` and the `.exe` suffix in `Packager.toml` first).
 
 ### Install
 
-Copy to Applications:
-
-```bash
-cp -r src-tauri/target/release/bundle/macos/somafm.app /Applications/
-```
+Open the `.dmg` from `src-tauri/target/packager/` and drag `somafm.app` to Applications.
 
 If the `.app` was copied from another machine, remove the quarantine flag:
 
@@ -116,54 +107,50 @@ xattr -dr com.apple.quarantine /Applications/somafm.app
 ### Build
 
 ```bash
-pnpm build:windows   # runs `tauri build --bundles nsis`
+cargo build --release -p somafm-gpui --manifest-path src-tauri/Cargo.toml
+cargo install cargo-packager --version 0.11.8 --locked
+cd src-tauri/gpui && cargo packager --release --formats nsis
 ```
 
-The installer will be at `src-tauri/target/release/bundle/nsis/somafm_0.1.0_x64-setup.exe`.
+The installer will be in `src-tauri/target/packager/` (`somafm_<version>_x64-setup.exe`). See `.github/workflows/release.yml` for the exact steps.
 
 ### Install
 
 Run the installer:
 
 ```
-somafm_0.1.0_x64-setup.exe
+somafm_<version>_x64-setup.exe
 ```
 
 Install per-user (no admin rights required). Windows Defender SmartScreen may warn about an unrecognized app (unsigned installer); click "More info" → "Run anyway".
 
 **Notes:**
-- Windows 10/11 includes WebView2 by default.
 - The installation is per-user only.
 - Launch from the Start menu or via `somafm.exe` from the installation directory.
 
 ## Development
 
-For development builds with hot reload:
+Run the app from a debug build:
 
 ```bash
 # On Linux, inside the toolbox:
-pnpm tauri:dev
+toolbox run -c fedora-toolbox-44 bash -lc 'cargo run -p somafm-gpui --manifest-path src-tauri/Cargo.toml'
 
 # On macOS/Windows:
-pnpm tauri dev
+cargo run -p somafm-gpui --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Verification
 
-Run the test suite:
+Run the checks (format, lint, tests):
 
 ```bash
-pnpm check
+cargo fmt --all --check --manifest-path src-tauri/Cargo.toml
+cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --workspace --manifest-path src-tauri/Cargo.toml
 ```
 
-Or separately:
-
-```bash
-pnpm check:rust      # Rust: fmt, clippy, tests
-pnpm check:web       # TypeScript, Svelte, and frontend tests
-```
-
-(On Linux inside the toolbox: `pnpm check:toolbox`)
+On Linux, run the same commands inside the toolbox: `toolbox run -c fedora-toolbox-44 bash -lc '…'`.
 
 ## Troubleshooting
 
