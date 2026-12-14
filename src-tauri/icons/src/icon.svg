@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="bloom" x="-400%" y="-20%" width="900%" height="140%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#16171a"/>
+  <g fill="#e6e1d6">
+    <rect x="160" y="584" width="704" height="8"/>
+    <rect x="194" y="480" width="8" height="104"/>
+    <rect x="273" y="530" width="8" height="54"/>
+    <rect x="351" y="480" width="8" height="104"/>
+    <rect x="430" y="530" width="8" height="54"/>
+    <rect x="509" y="480" width="8" height="104"/>
+    <rect x="666" y="480" width="8" height="104"/>
+    <rect x="745" y="530" width="8" height="54"/>
+    <rect x="824" y="480" width="8" height="104"/>
+  </g>
+  <rect x="586" y="318" width="12" height="316" fill="#8b5cff" opacity="0.9" filter="url(#bloom)"/>
+  <rect x="586" y="318" width="12" height="316" fill="#8b5cff"/>
+</svg>
