@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
+### Changed
+
+- somafm is now a native app built with GPUI instead of a Tauri webview. It no longer needs WebKitGTK on Linux or WebView2 on Windows.
+- Your settings, Favourites and Liked tracks carry over unchanged. The window's size and position are saved in a new file, so the first launch may open at the default place.
+- Release downloads are now a `.deb` and a tarball for Linux, a `.dmg` for macOS and a setup installer for Windows.
+
+### Removed
+
+- The zipped macOS `.app` download; use the `.dmg` instead.
+- Not yet carried over from the old app: Ctrl/Cmd+Q to quit, left-clicking the tray icon to show or hide the window, the tray's Favourites submenu and now-playing line, and reopening the window from the macOS Dock.
+
 ## [0.4.4] - 2026-10-27
 
 ### Fixed
@@ -109,7 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tray menu refresh no longer deadlocks the main thread.
 - Now-playing bar no longer scrolls away after a view transition.
 
-[Unreleased]: https://github.com/DefJunx/somafm/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/DefJunx/somafm/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/DefJunx/somafm/compare/v0.4.4...v1.0.0
 [0.4.4]: https://github.com/DefJunx/somafm/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/DefJunx/somafm/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DefJunx/somafm/compare/v0.4.1...v0.4.2
