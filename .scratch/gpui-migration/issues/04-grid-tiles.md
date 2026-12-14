@@ -1,6 +1,6 @@
 # 04 Grid and Tiles: images, Favourites, Status badges, NowPlayingBar
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 03
 
 ## Goal

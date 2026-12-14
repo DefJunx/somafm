@@ -1,6 +1,6 @@
 # 02 GPUI shell: window, tray, close-to-tray, single instance, media controls
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## Goal

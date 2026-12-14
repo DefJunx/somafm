@@ -1,6 +1,6 @@
 # 01 Core crate and plain-JSON persistence
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: none
 
 ## Goal

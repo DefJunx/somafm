@@ -1,6 +1,6 @@
 # 06 Settings popover and window state
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## Goal

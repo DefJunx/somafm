@@ -1,6 +1,6 @@
 # 05 Liked view and hearts
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## Goal

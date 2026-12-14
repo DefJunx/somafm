@@ -1,6 +1,6 @@
 # 03 Player screen: transport, volume, Now playing, history, Visualizer
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02
 
 ## Goal
