@@ -136,7 +136,11 @@ where
         if liked { "Unlike" } else { "Like" },
         crate::tracks::raw_text(raw)
     );
+    // svg() paints only with its own text colour, so the hover colour reaches it by group.
+    let id: gpui::SharedString = id.into();
+    let group = id.clone();
     control(id, label)
+        .group(group.clone())
         .aria_toggled(if liked {
             gpui::Toggled::True
         } else {
@@ -146,12 +150,8 @@ where
         .flex()
         .items_center()
         .justify_center()
-        .text_color(rgb(if liked { theme::SODIUM } else { theme::INK_DIM }))
         .when(!liked, |s| {
-            s.hover(|s| {
-                s.text_color(rgb(theme::INK))
-                    .border_color(rgb(theme::HAIRLINE))
-            })
+            s.hover(|s| s.border_color(rgb(theme::HAIRLINE)))
         })
         .on_click(on_click)
         .child(
@@ -161,7 +161,11 @@ where
                 } else {
                     "icons/heart.svg"
                 })
-                .size(px(16.)),
+                .size(px(16.))
+                .text_color(rgb(if liked { theme::SODIUM } else { theme::INK_DIM }))
+                .when(!liked, |s| {
+                    s.group_hover(group, |s| s.text_color(rgb(theme::INK)))
+                }),
         )
 }
 

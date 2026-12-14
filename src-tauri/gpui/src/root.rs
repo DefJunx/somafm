@@ -198,7 +198,12 @@ impl Root {
                 .border_color(rgb(theme::HAIRLINE))
                 .hover(|s| s.border_color(rgb(theme::INK_DIM)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_liked(cx)))
-                .child(svg().path("icons/heart.svg").size(px(16.)))
+                .child(
+                    svg()
+                        .path("icons/heart.svg")
+                        .size(px(16.))
+                        .text_color(rgb(theme::INK)),
+                )
                 .child("Liked")
                 .into_any_element(),
         };

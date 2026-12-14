@@ -157,7 +157,12 @@ impl Render for SettingsMenu {
                     .absolute()
                     .size_full(),
             )
-            .child(svg().path("icons/settings.svg").size(px(16.)));
+            .child(
+                svg()
+                    .path("icons/settings.svg")
+                    .size(px(16.))
+                    .text_color(rgb(theme::INK_DIM)),
+            );
 
         let popover = self.open.then(|| {
             let gear_bounds = self.gear_bounds.clone();

@@ -451,17 +451,22 @@ impl LikedScreen {
 }
 
 fn icon_button(id: String, label: String, icon: &'static str) -> gpui::Stateful<gpui::Div> {
+    // svg() paints only with its own text colour, so the hover colour reaches it by group.
+    let group = gpui::SharedString::from(id.clone());
     control(id, label)
+        .group(group.clone())
         .size(px(32.))
         .flex()
         .items_center()
         .justify_center()
-        .text_color(rgb(theme::INK_DIM))
-        .hover(|s| {
-            s.text_color(rgb(theme::INK))
-                .border_color(rgb(theme::HAIRLINE))
-        })
-        .child(svg().path(icon).size(px(16.)))
+        .hover(|s| s.border_color(rgb(theme::HAIRLINE)))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(16.))
+                .text_color(rgb(theme::INK_DIM))
+                .group_hover(group, |s| s.text_color(rgb(theme::INK))),
+        )
 }
 
 impl Render for LikedScreen {
